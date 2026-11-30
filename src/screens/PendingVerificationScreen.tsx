@@ -13,10 +13,9 @@ import {
 } from 'react-native';
 import THEME from '../constants/theme';
 import {
-  getCurrentSessionUser,
+  consultarEstadoVerificacionActual,
   PerfilUsuarioAtril,
 } from '../services/authService';
-import { obtenerUsuarioDeCacheAdmin } from '../services/adminService';
 
 export interface PendingVerificationScreenProps {
   usuario: PerfilUsuarioAtril;
@@ -47,19 +46,8 @@ export default function PendingVerificationScreen({
         await onRefreshStatus();
       }
 
-      const sesionRemota = await getCurrentSessionUser();
-      const enCache = obtenerUsuarioDeCacheAdmin(usuario.id);
-
-      const estadoActual =
-        sesionRemota?.estado_verificacion ??
-        enCache?.estado_verificacion ??
-        usuario.estado_verificacion;
-
-      const actualizado: PerfilUsuarioAtril = {
-        ...usuario,
-        ...(sesionRemota ?? {}),
-        estado_verificacion: estadoActual,
-      };
+      const actualizado = await consultarEstadoVerificacionActual(usuario);
+      const estadoActual = actualizado.estado_verificacion;
 
       if (onStatusUpdated) {
         onStatusUpdated(actualizado);
@@ -135,7 +123,7 @@ export default function PendingVerificationScreen({
             📧 Proceso de Acreditación Externa con Fundaoboe
           </Text>
           <Text style={styles.bodyText}>
-            La verificación de identidad, recepción de recaudos documentales y coordinación de entrevista se realizan de forma externa por correo electrónico con el comité de la Fundación Venezolana del Oboe.
+            La verificación de identidad, recepción de recaudos documentales y coordinación de entrevista se realizan de forma externa por correo electrónico con el comité de Fundaoboe.
           </Text>
 
           <View style={styles.emailReferenceBox}>

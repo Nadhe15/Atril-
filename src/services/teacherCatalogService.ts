@@ -50,7 +50,7 @@ interface PerfilProfesorJoinRow {
 }
 
 /**
- * Catálogo institucional de cátedras certificadas v5.0 (FundaOboeHJK & USB).
+ * Catálogo institucional de cátedras certificadas v5.0 (Fundaoboe & USB).
  * Sin tarifas ni opciones de abono; centrado en áreas formativas y verificación académica.
  */
 const DOCENTES_INSTITUCIONALES_FALLBACK: DocenteCatalogoItem[] = [
@@ -58,15 +58,15 @@ const DOCENTES_INSTITUCIONALES_FALLBACK: DocenteCatalogoItem[] = [
     id: 'ficha-prof-01',
     profesor_id: '99999999-9999-9999-9999-999999999999',
     nombre: 'Mtro. José Gregorio Sanabria',
-    bio: 'Solista principal y formador titular de la Academia FundaOboeHJK. Especialista en técnica de embocadura, calibración de cañas y repertorio orquestal.',
+    bio: 'Solista principal y formador titular de la Academia Fundaoboe. Especialista en técnica de embocadura, calibración de cañas y repertorio orquestal.',
     areaPrincipal: 'Oboe Sinfónico',
     areasCertificadas: ['Oboe Sinfónico', 'Lenguaje Musical', 'Armonía'],
     instrumentos: ['Oboe Sinfónico', 'Lenguaje Musical', 'Armonía'],
     modalidades: ['presencial_caracas', 'online_en_vivo', 'hibrido'],
     tarifa_usd: 0,
-    nivel_docente: 'Maestro Titular • Solista FundaOboeHJK',
+    nivel_docente: 'Maestro Titular • Solista Fundaoboe',
     verificado_fundaoboe: true,
-    sedeReferencia: 'Sede Académica FundaOboeHJK — Caracas / Sala Virtual',
+    sedeReferencia: 'Sede Académica Fundaoboe — Caracas / Sala Virtual',
   },
   {
     id: 'ficha-prof-02',
@@ -78,9 +78,9 @@ const DOCENTES_INSTITUCIONALES_FALLBACK: DocenteCatalogoItem[] = [
     instrumentos: ['Fagot', 'Lenguaje Musical'],
     modalidades: ['presencial_caracas', 'online_en_vivo'],
     tarifa_usd: 0,
-    nivel_docente: 'Cátedra Superior • Conservatorio & FundaOboeHJK',
+    nivel_docente: 'Cátedra Superior • Conservatorio & Fundaoboe',
     verificado_fundaoboe: true,
-    sedeReferencia: 'Sede Académica FundaOboeHJK — Caracas',
+    sedeReferencia: 'Sede Académica Fundaoboe — Caracas',
   },
   {
     id: 'ficha-prof-03',
@@ -108,7 +108,7 @@ const DOCENTES_INSTITUCIONALES_FALLBACK: DocenteCatalogoItem[] = [
     tarifa_usd: 0,
     nivel_docente: 'Formadora Orquestal • Cátedra de Violín',
     verificado_fundaoboe: true,
-    sedeReferencia: 'Sede Caracas — FundaOboeHJK',
+    sedeReferencia: 'Sede Caracas — Fundaoboe',
   },
   {
     id: 'ficha-prof-05',
@@ -120,7 +120,7 @@ const DOCENTES_INSTITUCIONALES_FALLBACK: DocenteCatalogoItem[] = [
     instrumentos: ['Canto', 'Lenguaje Musical', 'Armonía'],
     modalidades: ['online_en_vivo', 'presencial_caracas'],
     tarifa_usd: 0,
-    nivel_docente: 'Pedagoga Vocal Certificada • Aval FundaOboeHJK',
+    nivel_docente: 'Pedagoga Vocal Certificada • Aval Fundaoboe',
     verificado_fundaoboe: true,
     sedeReferencia: 'Sala Virtual / Sede Caracas',
   },
@@ -128,12 +128,12 @@ const DOCENTES_INSTITUCIONALES_FALLBACK: DocenteCatalogoItem[] = [
 
 function extraerNombrePublico(row: PerfilProfesorJoinRow): string {
   if (!row.usuarios) {
-    return 'Maestro Verificado FundaOboeHJK';
+    return 'Maestro Verificado Fundaoboe';
   }
   if (Array.isArray(row.usuarios)) {
-    return row.usuarios[0]?.nombre_completo || 'Maestro Verificado FundaOboeHJK';
+    return row.usuarios[0]?.nombre_completo || 'Maestro Verificado Fundaoboe';
   }
-  return row.usuarios.nombre_completo || 'Maestro Verificado FundaOboeHJK';
+  return row.usuarios.nombre_completo || 'Maestro Verificado Fundaoboe';
 }
 
 function homologarAreaMusical(etiquetaRaw: string): string {
@@ -179,16 +179,16 @@ function mapearFilaADocenteCatalogo(row: PerfilProfesorJoinRow): DocenteCatalogo
     nombre: extraerNombrePublico(row),
     bio:
       row.bio?.trim() ||
-      'Docente verificado por el consejo académico de FundaOboeHJK para enseñanza musical tutelada.',
+      'Docente verificado por el consejo académico de Fundaoboe para enseñanza musical tutelada.',
     areaPrincipal,
     areasCertificadas,
     instrumentos: areasCertificadas,
     modalidades: modalidadesNormalizadas,
     tarifa_usd: 0,
     nivel_docente:
-      row.nivel_docente?.trim() || 'Trayectoria Conservatorio • Aval FundaOboeHJK',
+      row.nivel_docente?.trim() || 'Trayectoria Conservatorio • Aval Fundaoboe',
     verificado_fundaoboe: Boolean(row.verificado_fundaoboe ?? true),
-    sedeReferencia: 'Sede Académica FundaOboeHJK / Sala Virtual Tutelada — Caracas',
+    sedeReferencia: 'Sede Académica Fundaoboe / Sala Virtual Tutelada — Caracas',
   };
 }
 
@@ -223,7 +223,7 @@ function aplicarFiltrosLocales(
 }
 
 /**
- * Consulta el catálogo de cátedras y maestros verificados por FundaOboeHJK
+ * Consulta el catálogo de cátedras y maestros verificados por Fundaoboe
  * enfocado en áreas académicas (`areaPrincipal` y `areasCertificadas`), sin tarifas ni abonos.
  */
 export async function obtenerCatalogoDocentes(

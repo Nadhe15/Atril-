@@ -26,7 +26,7 @@ export default function SplashScreen({ onEnter }: SplashScreenProps) {
           </View>
 
           <View style={styles.goldBadge}>
-            <Text style={styles.goldBadgeText}>FUNDACIÓN VENEZOLANA DEL OBOE</Text>
+            <Text style={styles.goldBadgeText}>FUNDAOBOE</Text>
           </View>
 
           <Text style={styles.tagline}>
@@ -45,7 +45,7 @@ export default function SplashScreen({ onEnter }: SplashScreenProps) {
           </TouchableOpacity>
 
           <Text style={styles.footerNote}>
-            FundaOboeHJK & Universidad Simón Bolívar — Caracas
+            Fundaoboe & Universidad Simón Bolívar — Caracas
           </Text>
         </View>
       </View>

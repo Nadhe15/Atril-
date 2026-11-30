@@ -57,11 +57,11 @@ export default function TeacherProfileScreen({
 
   const nivelCredencial =
     fichaCatalogo?.nivel_docente ||
-    'Maestro Acreditado • Consejo Académico FundaOboeHJK';
+    'Maestro Acreditado • Consejo Académico Fundaoboe';
 
   const bioMostrar =
     fichaCatalogo?.bio ||
-    'Profesor verificado por el consejo académico de la Fundación Venezolana del Oboe para impartir formación musical tutelada.';
+    'Profesor verificado por el consejo académico de Fundaoboe para impartir formación musical tutelada.';
 
   return (
     <View style={styles.container}>

@@ -12,6 +12,7 @@ import {
   StatusBar as RNStatusBar,
 } from 'react-native';
 import THEME from '../constants/theme';
+import { supabase } from '../lib/supabase';
 import {
   aprobarUsuario,
   FiltroEstadoVerificacion,
@@ -48,18 +49,54 @@ export default function AdminDashboardScreen({
   const [cargando, setCargando] = useState<boolean>(true);
   const [procesandoId, setProcesandoId] = useState<string | null>(null);
 
-  const cargarUsuarios = useCallback(async () => {
-    setCargando(true);
+  const cargarUsuarios = useCallback(async (silencioso = false) => {
+    if (!silencioso) {
+      setCargando(true);
+    }
     try {
-      const lista = await listarUsuariosVerificacion(filtroEstado);
+      const lista = await listarUsuariosVerificacion('todos');
       setUsuarios(lista);
     } finally {
-      setCargando(false);
+      if (!silencioso) {
+        setCargando(false);
+      }
     }
-  }, [filtroEstado]);
+  }, []);
 
   useEffect(() => {
-    cargarUsuarios();
+    cargarUsuarios(false);
+
+    // Suscribirse a cambios en tiempo real en public.usuarios y espejo de sincronización
+    const canal = supabase
+      .channel('admin-usuarios-sync')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'usuarios' },
+        () => {
+          cargarUsuarios(true);
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'movimientos_escrow' },
+        () => {
+          cargarUsuarios(true);
+        }
+      )
+      .subscribe();
+
+    const timer = setInterval(() => {
+      cargarUsuarios(true);
+    }, 5000);
+
+    return () => {
+      clearInterval(timer);
+      try {
+        supabase.removeChannel(canal);
+      } catch {
+        // Ignorar limpieza de canal en pruebas
+      }
+    };
   }, [cargarUsuarios]);
 
   const handleAprobar = async (userId: string) => {
@@ -72,6 +109,7 @@ export default function AdminDashboardScreen({
       if (onUserStatusChanged) {
         onUserStatusChanged(actualizado);
       }
+      await cargarUsuarios(true);
     } finally {
       setProcesandoId(null);
     }
@@ -87,14 +125,23 @@ export default function AdminDashboardScreen({
       if (onUserStatusChanged) {
         onUserStatusChanged(actualizado);
       }
+      await cargarUsuarios(true);
     } finally {
       setProcesandoId(null);
     }
   };
 
-  const usuariosFiltrados = usuarios.filter((u) => {
-    const rolNorm = u.rol_v5 ?? normalizarRolV5(u.rol);
-    if (rolNorm === 'admin') return false;
+  const usuariosNoAdmin = usuarios.filter((u) => {
+    const rolNorm = u.rol_v5 ?? normalizarRolV5(u.rol, u.email);
+    return rolNorm !== 'admin';
+  });
+
+  const totalPendientes = usuariosNoAdmin.filter(
+    (u) => u.estado_verificacion === 'pendiente'
+  ).length;
+
+  const usuariosFiltrados = usuariosNoAdmin.filter((u) => {
+    const rolNorm = u.rol_v5 ?? normalizarRolV5(u.rol, u.email);
     if (filtroEstado !== 'todos' && u.estado_verificacion !== filtroEstado) {
       return false;
     }
@@ -142,7 +189,13 @@ export default function AdminDashboardScreen({
             {(
               [
                 { key: 'todos', label: 'Todos' },
-                { key: 'pendiente', label: 'Pendientes' },
+                {
+                  key: 'pendiente',
+                  label:
+                    totalPendientes > 0
+                      ? `Pendientes (${totalPendientes})`
+                      : 'Pendientes',
+                },
                 { key: 'verificado', label: 'Verificados' },
                 { key: 'suspendido', label: 'Suspendidos' },
               ] as { key: FiltroEstadoVerificacion; label: string }[]
@@ -204,7 +257,10 @@ export default function AdminDashboardScreen({
           <Text style={styles.listHeaderTitle}>
             Usuarios Registrados ({usuariosFiltrados.length})
           </Text>
-          <TouchableOpacity style={styles.reloadBtn} onPress={cargarUsuarios}>
+          <TouchableOpacity
+            style={styles.reloadBtn}
+            onPress={() => cargarUsuarios(false)}
+          >
             <Text style={styles.reloadBtnText}>🔄 Actualizar</Text>
           </TouchableOpacity>
         </View>

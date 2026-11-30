@@ -26,10 +26,6 @@ import {
   registrarUsuarioUnificado,
 } from '../services/authService';
 import {
-  obtenerUsuarioDeCacheAdmin,
-  sincronizarUsuarioEnCacheAdmin,
-} from '../services/adminService';
-import {
   AREAS_CATEDRAS_OFICIALES,
   obtenerCatalogoDocentes,
 } from '../services/teacherCatalogService';
@@ -206,80 +202,6 @@ export default function AuthLandingScreen({
       setErrores({ general: msg });
     } finally {
       setCargandoAuth(false);
-    }
-  };
-
-  const handleQuickDemoAccess = (
-    demoKey: 'admin' | 'docente_verificado' | 'estudiante_verificado' | 'pendiente'
-  ) => {
-    const ahoraIso = new Date().toISOString();
-    let perfilDemo: PerfilUsuarioAtril;
-
-    if (demoKey === 'admin') {
-      perfilDemo = {
-        id: 'admin-virginia-01',
-        email: 'virginia.admin@fundaoboe.org.ve',
-        rol: 'admin',
-        rol_v5: 'admin',
-        estado_verificacion: 'verificado',
-        cedula_identidad: 'V-10293847',
-        nombre_completo: 'Virginia (Superadmin Fundaoboe)',
-        telefono: '+58 412-9000001',
-        created_at: ahoraIso,
-      };
-    } else if (demoKey === 'docente_verificado') {
-      perfilDemo = {
-        id: '99999999-9999-9999-9999-999999999999',
-        email: 'jg.sanabria@fundaoboe.org',
-        rol: 'docente',
-        rol_v5: 'docente',
-        estado_verificacion: 'verificado',
-        cedula_identidad: 'V-10458921',
-        nombre_completo: 'Mtro. José Gregorio Sanabria',
-        telefono: '+58 412-9001122',
-        area_docente: 'Oboe Sinfónico',
-        created_at: ahoraIso,
-      };
-    } else if (demoKey === 'estudiante_verificado') {
-      perfilDemo = {
-        id: '00000000-0000-0000-0000-000000000001',
-        email: 'samuel.sanabria@usb.ve',
-        rol: 'estudiante',
-        rol_v5: 'estudiante',
-        estado_verificacion: 'verificado',
-        tipo_estudiante: 'estudiante_adulto',
-        cedula_identidad: 'V-26841920',
-        nombre_completo: 'Samuel Sanabria',
-        telefono: '+58 412-5550192',
-        es_menor: false,
-        created_at: ahoraIso,
-      };
-    } else {
-      const enCache = obtenerUsuarioDeCacheAdmin('usr-pend-03');
-      perfilDemo = {
-        id: 'usr-pend-03',
-        email: 'carlos.reveron@conservatorio.ve',
-        rol: 'docente',
-        rol_v5: 'docente',
-        estado_verificacion: enCache?.estado_verificacion ?? 'pendiente',
-        cedula_identidad: 'V-11204885',
-        nombre_completo: 'Prof. Carlos Reverón (Guitarra Clásica)',
-        telefono: '+58 424-1984432',
-        area_docente: 'Guitarra Clásica',
-        created_at: ahoraIso,
-      };
-    }
-
-    sincronizarUsuarioEnCacheAdmin(perfilDemo);
-
-    if (
-      perfilDemo.rol_v5 !== 'admin' &&
-      perfilDemo.estado_verificacion !== 'verificado' &&
-      onPendingVerification
-    ) {
-      onPendingVerification(perfilDemo);
-    } else {
-      onAuthSuccess(perfilDemo);
     }
   };
 
@@ -804,56 +726,6 @@ export default function AuthLandingScreen({
                 </Text>
               )}
             </TouchableOpacity>
-
-            {/* Sección Discreta: ⚡ Accesos Rápidos de Prueba (Demo) en Modo Login */}
-            {modoAuth === 'login' && (
-              <View style={styles.demoSection}>
-                <Text style={styles.demoSectionTitle}>
-                  ⚡ Accesos Rápidos de Prueba (Demo)
-                </Text>
-                <View style={styles.demoButtonsGrid}>
-                  <TouchableOpacity
-                    style={styles.demoCompactBtn}
-                    activeOpacity={0.85}
-                    onPress={() => handleQuickDemoAccess('admin')}
-                  >
-                    <Text style={styles.demoCompactBtnText}>
-                      🛡️ Admin (Virginia)
-                    </Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={styles.demoCompactBtn}
-                    activeOpacity={0.85}
-                    onPress={() => handleQuickDemoAccess('docente_verificado')}
-                  >
-                    <Text style={styles.demoCompactBtnText}>
-                      🎻 Profesor Verificado
-                    </Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={styles.demoCompactBtn}
-                    activeOpacity={0.85}
-                    onPress={() => handleQuickDemoAccess('estudiante_verificado')}
-                  >
-                    <Text style={styles.demoCompactBtnText}>
-                      🎓 Estudiante Verificado
-                    </Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={styles.demoCompactBtn}
-                    activeOpacity={0.85}
-                    onPress={() => handleQuickDemoAccess('pendiente')}
-                  >
-                    <Text style={styles.demoCompactBtnText}>
-                      ⏳ Usuario Pendiente
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-            )}
           </View>
         )}
 
@@ -863,14 +735,14 @@ export default function AuthLandingScreen({
         {activeTopTab === 'quienes_somos' && (
           <View style={styles.card}>
             <View style={styles.sectionBadge}>
-              <Text style={styles.sectionBadgeText}>FUNDACIÓN VENEZOLANA DEL OBOE</Text>
+              <Text style={styles.sectionBadgeText}>FUNDAOBOE</Text>
             </View>
 
             <Text style={styles.infoMainTitle}>
               ¿Qué es ATRIL y cómo funciona nuestra comunidad académica?
             </Text>
             <Text style={styles.infoParagraph}>
-              ATRIL es la red oficial de vinculación musical tutelada por FundaOboeHJK. Conectamos a maestros de trayectoria comprobada con estudiantes verificados en un entorno seguro y de excelencia académica.
+              ATRIL es la red oficial de vinculación musical tutelada por Fundaoboe. Conectamos a maestros de trayectoria comprobada con estudiantes verificados en un entorno seguro y de excelencia académica.
             </Text>
 
             <View style={styles.infoRoleBox}>

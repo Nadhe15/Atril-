@@ -63,7 +63,7 @@ export default function ChatInboxScreen({
     return (
       conv.nombre_profesor ||
       nombresDocentesMap[conv.profesor_id] ||
-      'Profesor FundaOboeHJK'
+      'Profesor Fundaoboe'
     );
   };
 

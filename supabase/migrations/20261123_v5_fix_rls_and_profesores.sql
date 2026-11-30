@@ -52,7 +52,7 @@ AS $$
     SELECT 1
     FROM public.usuarios
     WHERE id = auth.uid()
-      AND rol::TEXT = 'admin'
+      AND LOWER(TRIM(rol::TEXT)) IN ('admin', 'administrador', 'superadmin')
   );
 $$;
 
@@ -86,7 +86,7 @@ CREATE POLICY "usuarios_select_own_or_admin"
     auth.uid() = id
     OR public.es_admin_atril()
     OR (
-      rol::TEXT IN ('docente', 'profesor_docente')
+      LOWER(TRIM(rol::TEXT)) IN ('docente', 'profesor_docente', 'profesor')
       AND estado_verificacion = 'verificado'
     )
   );
@@ -213,6 +213,11 @@ BEGIN
         v_cedula, v_telefono, v_es_menor, v_tipo_est,
         v_nom_rep, v_ced_rep, v_area;
 
+  -- Confirmar correo en auth.users para que el control de acceso dependa de estado_verificacion ('pendiente' -> 'verificado')
+  UPDATE auth.users
+  SET email_confirmed_at = COALESCE(email_confirmed_at, NOW())
+  WHERE id = NEW.id;
+
   RETURN NEW;
 EXCEPTION WHEN OTHERS THEN
   RAISE WARNING 'ATRIL trigger fn_sincronizar_usuario_desde_auth omitido para %: %', NEW.id, SQLERRM;
@@ -238,7 +243,7 @@ AS $$
 DECLARE
   v_area TEXT := COALESCE(NULLIF(TRIM(NEW.area_docente), ''), 'Oboe Sinfónico');
 BEGIN
-  IF NEW.rol::TEXT IN ('docente', 'profesor_docente') THEN
+  IF LOWER(TRIM(NEW.rol::TEXT)) IN ('docente', 'profesor_docente', 'profesor') THEN
     INSERT INTO public.perfiles_profesores (
       user_id,
       bio,

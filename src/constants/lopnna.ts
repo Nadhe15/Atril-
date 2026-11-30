@@ -10,7 +10,7 @@ export const AVISO_LEGAL_LOPNNA_TITULO =
   'Aviso Legal Obligatorio — Protección y Seguridad del Menor (LOPNNA)';
 
 export const AVISO_LEGAL_LOPNNA_MENORES =
-  'Por seguridad y protección integral del menor de edad, y en cumplimiento de la Ley Orgánica para la Protección de Niños, Niñas y Adolescentes (LOPNNA) de la República Bolivariana de Venezuela, las personas menores de 18 años no pueden registrarse por sí mismas. Es obligatorio registrar al padre, madre o representante legal para autorizar y resguardar su vinculación académica ante FundaOboeHJK.';
+  'Por seguridad y protección integral del menor de edad, y en cumplimiento de la Ley Orgánica para la Protección de Niños, Niñas y Adolescentes (LOPNNA) de la República Bolivariana de Venezuela, las personas menores de 18 años no pueden registrarse por sí mismas. Es obligatorio registrar al padre, madre o representante legal para autorizar y resguardar su vinculación académica ante Fundaoboe.';
 
 export const MENSAJE_GUIA_EDAD_ESTUDIANTE =
   '¿Eres menor de 18 años? Por tu seguridad y según la LOPNNA, debes registrar a tu padre, madre o representante legal.';
