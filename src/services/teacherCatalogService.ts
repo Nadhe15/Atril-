@@ -209,10 +209,7 @@ export async function obtenerCatalogoDocentes(
   const offset = Math.max(0, filtros?.offset ?? 0);
 
   try {
-    const { data, error } = await supabase
-      .from('perfiles_profesores')
-      .select(
-        `
+    const SELECT_CON_NOMBRE_PUBLICO = `
         id,
         user_id,
         nombre_publico,
@@ -227,10 +224,38 @@ export async function obtenerCatalogoDocentes(
           id,
           nombre_completo
         )
-      `
-      )
+      `;
+    const SELECT_COMPAT_PRE_20261205 = `
+        id,
+        user_id,
+        bio,
+        area_principal,
+        areas_certificadas,
+        instrumentos,
+        modalidades,
+        nivel_docente,
+        verificado_fundaoboe,
+        usuarios (
+          id,
+          nombre_completo
+        )
+      `;
+
+    let { data, error } = await supabase
+      .from('perfiles_profesores')
+      .select(SELECT_CON_NOMBRE_PUBLICO)
       .eq('verificado_fundaoboe', true)
       .range(offset, offset + limit - 1);
+
+    if (error && (error.message || '').toLowerCase().includes('nombre_publico')) {
+      const retry = await supabase
+        .from('perfiles_profesores')
+        .select(SELECT_COMPAT_PRE_20261205)
+        .eq('verificado_fundaoboe', true)
+        .range(offset, offset + limit - 1);
+      data = retry.data as typeof data;
+      error = retry.error;
+    }
 
     if (!error && data && data.length > 0) {
       const mapeados = (data as unknown as PerfilProfesorJoinRow[]).map(

@@ -235,24 +235,27 @@ export async function actualizarEstadoVerificacion(
   // Sincronizar ficha pública 100 % online del docente en perfiles_profesores
   if (actualizado.rol_v5 === 'docente') {
     const area = actualizado.area_docente || 'Oboe Sinfónico';
-    await supabase
+    const basePayload = {
+      user_id: actualizado.id,
+      bio: `Docente acreditado por el comité académico de Fundaoboe en la cátedra de ${area}.`,
+      area_principal: area,
+      areas_certificadas: [area],
+      instrumentos: [area],
+      modalidades: ['online_en_vivo'],
+      verificado_fundaoboe: nuevoEstado === 'verificado',
+      nivel_docente: 'Docente Certificado • Aval Fundaoboe',
+    };
+    const { error: upsertErr } = await supabase
       .from('perfiles_profesores')
       .upsert(
-        [
-          {
-            user_id: actualizado.id,
-            nombre_publico: actualizado.nombre_completo,
-            bio: `Docente acreditado por el comité académico de Fundaoboe en la cátedra de ${area}.`,
-            area_principal: area,
-            areas_certificadas: [area],
-            instrumentos: [area],
-            modalidades: ['online_en_vivo'],
-            verificado_fundaoboe: nuevoEstado === 'verificado',
-            nivel_docente: 'Docente Certificado • Aval Fundaoboe',
-          },
-        ],
+        [{ ...basePayload, nombre_publico: actualizado.nombre_completo }],
         { onConflict: 'user_id' }
       );
+    if (upsertErr && (upsertErr.message || '').toLowerCase().includes('nombre_publico')) {
+      await supabase
+        .from('perfiles_profesores')
+        .upsert([basePayload], { onConflict: 'user_id' });
+    }
   }
 
   logger.info({
