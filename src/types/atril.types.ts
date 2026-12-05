@@ -38,35 +38,68 @@ export interface Usuario {
   created_at?: string;
 }
 
+export type TipoMuestraMultimedia = 'video' | 'audio';
+
+export type PlataformaMultimedia =
+  | 'youtube'
+  | 'vimeo'
+  | 'soundcloud'
+  | 'spotify'
+  | 'google_drive';
+
+export interface MuestraMultimediaArtista {
+  id: string;
+  titulo: string;
+  tipo: TipoMuestraMultimedia;
+  url: string;
+  plataforma: PlataformaMultimedia;
+  descripcion?: string;
+}
+
 export interface PerfilProfesor {
   id: string;
   user_id: string;
   nombre_publico?: string | null;
   bio: string;
+  trayectoria?: string | null;
   area_principal?: string;
   areas_certificadas?: string[];
   instrumentos: string[];
   modalidades: ModalidadImparticion[];
   verificado_fundaoboe: boolean;
   nivel_docente?: string;
+  muestras_multimedia?: MuestraMultimediaArtista[] | null;
   created_at?: string;
 }
 
 /**
- * Vista académica pública de un docente en el directorio v5.0 (100 % online,
- * sin exposición de datos privados ni campos comerciales).
+ * Vista académica y artística pública de un docente en el directorio y Muro Público del Artista v5.0
+ * (100 % online, sin exposición de datos privados ni campos comerciales).
  */
 export interface DocenteCatalogoItem {
   id: string;
   profesor_id: string;
   nombre: string;
   bio: string;
+  trayectoria: string;
   areaPrincipal: string;
   areasCertificadas: string[];
   instrumentos: string[];
   modalidades: ModalidadClase[];
   nivel_docente: string;
+  muestrasMultimedia: MuestraMultimediaArtista[];
   verificado_fundaoboe: boolean;
+}
+
+export interface ActualizarMuroArtistaInput {
+  userId: string;
+  nombrePublico: string;
+  bio: string;
+  trayectoria: string;
+  areaPrincipal: string;
+  areasCertificadas: string[];
+  nivelDocente?: string;
+  muestrasMultimedia: MuestraMultimediaArtista[];
 }
 
 export interface ConversacionRow {

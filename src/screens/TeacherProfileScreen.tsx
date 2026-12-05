@@ -1,20 +1,45 @@
 // src/screens/TeacherProfileScreen.tsx
 /**
- * Perfil Institucional del Docente Verificado — ATRIL v5.0 (UX-02, UX-03, UX-06, CLN-02).
- * - Corrige `topBadgeRow` con `flexWrap: 'wrap'` + `gap` para pantallas estrechas (360px).
- * - Elimina CTAs duplicados (bandeja de mensajes ya está en BottomTabBar y Salir en el header).
- * - Filas de datos con alineación limpia a la izquierda y acceso a privacidad/borrado de datos.
+ * Perfil Institucional y Gestor del Muro Público del Artista — ATRIL v5.0.
+ * Permite al docente verificado:
+ * - Gestionar su biografía, trayectoria artística, cátedras certificadas (100 % online)
+ *   y hasta 6 muestras de audio/video en plataformas confiables HTTPS.
+ * - Previsualizar exactamente cómo ven su Muro Público los visitantes y estudiantes.
+ * - Consultar las reseñas verificadas recibidas y sus datos privados de cuenta.
  */
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
-import THEME, { RADII, SHADOWS } from '../constants/theme';
+import {
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import THEME, { LAYOUT, RADII, SHADOWS } from '../constants/theme';
 import TeacherReviewsSection from '../components/TeacherReviewsSection';
+import ArtistMediaWall from '../components/ArtistMediaWall';
+import AppButton from '../components/AppButton';
 import AppIcon from '../components/AppIcon';
+import ConfirmModal from '../components/ConfirmModal';
+import FormInput from '../components/FormInput';
+import SkeletonCardList from '../components/SkeletonLoader';
 import { PerfilUsuarioAtril } from '../services/authService';
-import { obtenerDocentePorId } from '../services/teacherCatalogService';
+import {
+  AREAS_CATEDRAS_OFICIALES,
+  guardarMuroPublicoArtista,
+  obtenerPerfilDocentePropio,
+} from '../services/teacherCatalogService';
+import {
+  MAX_BIO_LENGTH,
+  MAX_MUESTRAS_MULTIMEDIA,
+  MAX_TRAYECTORIA_LENGTH,
+  validarMuestraMultimedia,
+  validarMuroPublicoArtista,
+} from '../lib/validation';
 import {
   DocenteCatalogoItem,
+  MuestraMultimediaArtista,
   ResumenValoracionDocente,
+  TipoMuestraMultimedia,
 } from '../types/atril.types';
 
 export interface TeacherProfileScreenProps {
@@ -23,38 +48,186 @@ export interface TeacherProfileScreenProps {
   onLogout?: () => void;
 }
 
+type ModoPerfilDocente = 'editar' | 'preview';
+
 export default function TeacherProfileScreen({
   usuario,
 }: TeacherProfileScreenProps) {
+  const [modo, setModo] = useState<ModoPerfilDocente>('editar');
+  const [cargando, setCargando] = useState<boolean>(true);
   const [fichaCatalogo, setFichaCatalogo] = useState<DocenteCatalogoItem | null>(null);
   const [resumenValoracion, setResumenValoracion] =
     useState<ResumenValoracionDocente | null>(null);
 
+  // Campos editables del Muro Público del Artista
+  const [bio, setBio] = useState<string>('');
+  const [trayectoria, setTrayectoria] = useState<string>('');
+  const [areasSeleccionadas, setAreasSeleccionadas] = useState<string[]>([
+    usuario.area_docente || AREAS_CATEDRAS_OFICIALES[0],
+  ]);
+  const [muestras, setMuestras] = useState<MuestraMultimediaArtista[]>([]);
+
+  // Sub-formulario para agregar nueva muestra de audio/video
+  const [nuevoTitulo, setNuevoTitulo] = useState<string>('');
+  const [nuevoTipo, setNuevoTipo] = useState<TipoMuestraMultimedia>('video');
+  const [nuevaUrl, setNuevaUrl] = useState<string>('');
+  const [nuevaDescripcion, setNuevaDescripcion] = useState<string>('');
+  const [errorMuestra, setErrorMuestra] = useState<string | null>(null);
+  const [muestraPorEliminar, setMuestraPorEliminar] =
+    useState<MuestraMultimediaArtista | null>(null);
+
+  // Estados de guardado (feedback en 3 estados)
+  const [erroresForm, setErroresForm] = useState<Record<string, string>>({});
+  const [guardando, setGuardando] = useState<boolean>(false);
+  const [guardadoOk, setGuardadoOk] = useState<boolean>(false);
+  const [avisoGuardado, setAvisoGuardado] = useState<string | null>(null);
+  const [errorGuardado, setErrorGuardado] = useState<string | null>(null);
+
   useEffect(() => {
     let montado = true;
     (async () => {
+      setCargando(true);
       try {
-        const ficha = await obtenerDocentePorId(usuario.id);
-        if (montado) setFichaCatalogo(ficha);
-      } catch {
-        // Si el docente aún no tiene fila en perfiles_profesores, mostrar sus datos propios
+        const ficha = await obtenerPerfilDocentePropio(usuario.id);
+        if (!montado) return;
+        if (ficha) {
+          setFichaCatalogo(ficha);
+          setBio(ficha.bio || '');
+          setTrayectoria(ficha.trayectoria || '');
+          setAreasSeleccionadas(
+            ficha.areasCertificadas.length > 0
+              ? ficha.areasCertificadas
+              : [usuario.area_docente || AREAS_CATEDRAS_OFICIALES[0]]
+          );
+          setMuestras(ficha.muestrasMultimedia || []);
+        } else {
+          const areaInicial = usuario.area_docente || AREAS_CATEDRAS_OFICIALES[0];
+          setAreasSeleccionadas([areaInicial]);
+          setBio(
+            `Docente acreditado por el consejo académico de Fundaoboe en la cátedra de ${areaInicial}, formación musical 100 % online.`
+          );
+        }
+      } finally {
+        if (montado) setCargando(false);
       }
     })();
     return () => {
       montado = false;
     };
-  }, [usuario.id]);
+  }, [usuario.id, usuario.area_docente]);
 
-  const areaPrincipal =
-    usuario.area_docente || fichaCatalogo?.areaPrincipal || 'Oboe Sinfónico';
-  const areasCertificadas = fichaCatalogo
-    ? fichaCatalogo.areasCertificadas
-    : [areaPrincipal];
   const nivelCredencial =
     fichaCatalogo?.nivel_docente || 'Docente Certificado · Aval Fundaoboe';
 
+  const toggleArea = (area: string) => {
+    setGuardadoOk(false);
+    setErroresForm((prev) => {
+      const next = { ...prev };
+      delete next.areasCertificadas;
+      return next;
+    });
+    setAreasSeleccionadas((prev) => {
+      if (prev.includes(area)) {
+        if (prev.length === 1) return prev; // Siempre mantener al menos 1 cátedra
+        return prev.filter((a) => a !== area);
+      }
+      return [...prev, area];
+    });
+  };
+
+  const handleAgregarMuestra = () => {
+    setErrorMuestra(null);
+    if (muestras.length >= MAX_MUESTRAS_MULTIMEDIA) {
+      setErrorMuestra(
+        `Has alcanzado el máximo de ${MAX_MUESTRAS_MULTIMEDIA} muestras en tu muro.`
+      );
+      return;
+    }
+
+    const res = validarMuestraMultimedia({
+      titulo: nuevoTitulo,
+      tipo: nuevoTipo,
+      url: nuevaUrl,
+      descripcion: nuevaDescripcion,
+    });
+
+    if (!res.esValida || !res.muestraNormalizada) {
+      setErrorMuestra(res.error || 'Verifica el título y el enlace HTTPS.');
+      return;
+    }
+
+    const yaExiste = muestras.some(
+      (m) => m.url.toLowerCase() === res.muestraNormalizada!.url.toLowerCase()
+    );
+    if (yaExiste) {
+      setErrorMuestra('Este enlace ya está agregado en tu muro.');
+      return;
+    }
+
+    setMuestras((prev) => [...prev, res.muestraNormalizada!]);
+    setNuevoTitulo('');
+    setNuevaUrl('');
+    setNuevaDescripcion('');
+    setGuardadoOk(false);
+    setAvisoGuardado(null);
+  };
+
+  const confirmarEliminarMuestra = () => {
+    if (!muestraPorEliminar) return;
+    setMuestras((prev) => prev.filter((m) => m.id !== muestraPorEliminar.id));
+    setMuestraPorEliminar(null);
+    setGuardadoOk(false);
+  };
+
+  const handleGuardarMuro = async () => {
+    if (guardando) return;
+    setErrorGuardado(null);
+    setAvisoGuardado(null);
+
+    const validacion = validarMuroPublicoArtista({
+      bio,
+      trayectoria,
+      areasCertificadas: areasSeleccionadas,
+      muestrasMultimedia: muestras,
+    });
+
+    if (!validacion.esValido) {
+      setErroresForm(validacion.errores);
+      return;
+    }
+
+    setErroresForm({});
+    setGuardando(true);
+    try {
+      const { perfil, avisoCompatibilidad } = await guardarMuroPublicoArtista({
+        userId: usuario.id,
+        nombrePublico: usuario.nombre_completo,
+        bio,
+        trayectoria,
+        areaPrincipal: areasSeleccionadas[0] || AREAS_CATEDRAS_OFICIALES[0],
+        areasCertificadas: areasSeleccionadas,
+        nivelDocente: nivelCredencial,
+        muestrasMultimedia: muestras,
+      });
+      setFichaCatalogo(perfil);
+      setGuardadoOk(true);
+      setAvisoGuardado(
+        avisoCompatibilidad || 'Tu Muro Público del Artista se actualizó correctamente.'
+      );
+    } catch (err) {
+      setErrorGuardado(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo guardar tu muro en este momento.'
+      );
+    } finally {
+      setGuardando(false);
+    }
+  };
+
   return (
     <View style={styles.container}>
+      {/* Cabecera Institucional del Artista */}
       <View style={styles.heroCard}>
         <View style={styles.topBadgeRow}>
           <View style={styles.verifiedBadge}>
@@ -73,20 +246,256 @@ export default function TeacherProfileScreen({
 
         <Text style={styles.teacherName}>{usuario.nombre_completo}</Text>
         <Text style={styles.teacherLevel}>{nivelCredencial}</Text>
-        <Text style={styles.modalityBadge}>Modalidad 100 % online</Text>
+        <Text style={styles.modalityBadge}>
+          Modalidad 100 % online · {muestras.length} muestra{muestras.length === 1 ? '' : 's'} en tu muro
+        </Text>
       </View>
 
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>Cátedras certificadas</Text>
-        <View style={styles.chipsWrap}>
-          {areasCertificadas.map((a) => (
-            <View key={a} style={styles.chip}>
-              <Text style={styles.chipText}>{a}</Text>
-            </View>
-          ))}
-        </View>
+      {/* Selector de vista: Gestionar muro vs Vista previa pública */}
+      <View style={styles.modeSwitch} accessibilityRole="tablist">
+        <TouchableOpacity
+          style={[styles.modeBtn, modo === 'editar' && styles.modeBtnActive]}
+          onPress={() => setModo('editar')}
+          accessibilityRole="tab"
+          accessibilityState={{ selected: modo === 'editar' }}
+        >
+          <Text style={[styles.modeBtnText, modo === 'editar' && styles.modeBtnTextActive]}>
+            Gestionar mi muro
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.modeBtn, modo === 'preview' && styles.modeBtnActive]}
+          onPress={() => setModo('preview')}
+          accessibilityRole="tab"
+          accessibilityState={{ selected: modo === 'preview' }}
+        >
+          <Text style={[styles.modeBtnText, modo === 'preview' && styles.modeBtnTextActive]}>
+            Vista previa pública
+          </Text>
+        </TouchableOpacity>
+      </View>
 
-        <Text style={[styles.cardTitle, { marginTop: 16 }]}>Datos privados de tu cuenta</Text>
+      {cargando ? (
+        <SkeletonCardList count={2} />
+      ) : modo === 'editar' ? (
+        <View style={styles.stack}>
+          {/* Bloque 1: Biografía, trayectoria y cátedras */}
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Muro Público del Artista</Text>
+            <Text style={styles.cardSub}>
+              Esta información es visible para visitantes y estudiantes en el directorio oficial
+              de Fundaoboe.
+            </Text>
+
+            <FormInput
+              label={`Biografía y enfoque pedagógico (${bio.length}/${MAX_BIO_LENGTH})`}
+              placeholder="Ej. Especialista en técnica de embocadura, repertorio sinfónico y formación online..."
+              helperText="Describe cómo trabajas tus clases 100 % online (mínimo 20 caracteres)."
+              value={bio}
+              onChangeText={(t) => {
+                setBio(t.slice(0, MAX_BIO_LENGTH));
+                setGuardadoOk(false);
+                setErroresForm((p) => ({ ...p, bio: '' }));
+              }}
+              errorText={erroresForm.bio || undefined}
+              multiline
+              numberOfLines={4}
+            />
+
+            <FormInput
+              label={`Trayectoria artística y docente (${trayectoria.length}/${MAX_TRAYECTORIA_LENGTH})`}
+              placeholder="Ej. Solista principal en orquesta sinfónica, egresado de conservatorio, años de experiencia..."
+              helperText="Comparte orquestas, estudios, premios o escenarios relevantes (opcional)."
+              value={trayectoria}
+              onChangeText={(t) => {
+                setTrayectoria(t.slice(0, MAX_TRAYECTORIA_LENGTH));
+                setGuardadoOk(false);
+                setErroresForm((p) => ({ ...p, trayectoria: '' }));
+              }}
+              errorText={erroresForm.trayectoria || undefined}
+              multiline
+              numberOfLines={4}
+            />
+
+            <Text style={styles.fieldLabel}>
+              Cátedras certificadas (la primera marcada es tu cátedra principal)
+            </Text>
+            <View style={styles.chipsWrap}>
+              {AREAS_CATEDRAS_OFICIALES.map((area) => {
+                const active = areasSeleccionadas.includes(area);
+                const esPrincipal = areasSeleccionadas[0] === area;
+                return (
+                  <TouchableOpacity
+                    key={area}
+                    style={[styles.chip, active && styles.chipActive]}
+                    onPress={() => toggleArea(area)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                  >
+                    <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                      {area}
+                      {esPrincipal ? ' ★' : ''}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            {erroresForm.areasCertificadas ? (
+              <Text style={styles.inlineError}>{erroresForm.areasCertificadas}</Text>
+            ) : null}
+          </View>
+
+          {/* Bloque 2: Gestor de muestras de audio y video */}
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>
+              Muestras de audio y video ({muestras.length}/{MAX_MUESTRAS_MULTIMEDIA})
+            </Text>
+            <Text style={styles.cardSub}>
+              Agrega enlaces HTTPS de YouTube, Vimeo, SoundCloud, Spotify o Google Drive para
+              mostrar tu trabajo artístico y pedagógico.
+            </Text>
+
+            {muestras.length < MAX_MUESTRAS_MULTIMEDIA && (
+              <View style={styles.addSampleBox}>
+                <FormInput
+                  label="Título de la obra o muestra"
+                  placeholder="Ej. Concierto en Do mayor — Mozart (1er movimiento)"
+                  value={nuevoTitulo}
+                  onChangeText={(t) => {
+                    setNuevoTitulo(t.slice(0, 90));
+                    setErrorMuestra(null);
+                  }}
+                />
+
+                <Text style={styles.fieldLabel}>Tipo de muestra</Text>
+                <View style={styles.typeToggleRow}>
+                  {(
+                    [
+                      ['video', 'Video', 'video'],
+                      ['audio', 'Audio', 'headphones'],
+                    ] as [TipoMuestraMultimedia, string, 'video' | 'headphones'][]
+                  ).map(([val, lbl, iconName]) => {
+                    const sel = nuevoTipo === val;
+                    return (
+                      <TouchableOpacity
+                        key={val}
+                        style={[styles.typeToggleBtn, sel && styles.typeToggleBtnActive]}
+                        onPress={() => setNuevoTipo(val)}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: sel }}
+                      >
+                        <AppIcon
+                          name={iconName}
+                          size={14}
+                          color={sel ? THEME.surface : THEME.primary}
+                        />
+                        <Text
+                          style={[
+                            styles.typeToggleText,
+                            sel && styles.typeToggleTextActive,
+                          ]}
+                        >
+                          {lbl}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                <FormInput
+                  label="Enlace HTTPS de la muestra"
+                  placeholder="https://www.youtube.com/watch?v=..."
+                  helperText="Solo YouTube, Vimeo, SoundCloud, Spotify o Google Drive (sin enlaces de contacto o pago)."
+                  value={nuevaUrl}
+                  onChangeText={(t) => {
+                    setNuevaUrl(t);
+                    setErrorMuestra(null);
+                  }}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  keyboardType="url"
+                />
+
+                <FormInput
+                  label="Nota breve (opcional)"
+                  placeholder="Ej. Grabación en recital 2026 con ensamble de cámara"
+                  value={nuevaDescripcion}
+                  onChangeText={(t) => setNuevaDescripcion(t.slice(0, 180))}
+                />
+
+                {errorMuestra ? (
+                  <Text style={styles.inlineError}>{errorMuestra}</Text>
+                ) : null}
+
+                <AppButton
+                  label="Agregar muestra al muro"
+                  variant="secondary"
+                  icon="plus"
+                  fullWidth
+                  onPress={handleAgregarMuestra}
+                />
+              </View>
+            )}
+
+            {muestras.length > 0 && (
+              <View style={{ marginTop: 14 }}>
+                <ArtistMediaWall
+                  muestras={muestras}
+                  onRemoveMuestra={(m) => setMuestraPorEliminar(m)}
+                />
+              </View>
+            )}
+
+            {errorGuardado ? (
+              <View style={styles.errorBanner} accessibilityRole="alert">
+                <Text style={styles.errorBannerText}>{errorGuardado}</Text>
+              </View>
+            ) : null}
+
+            {avisoGuardado ? (
+              <View style={styles.successBanner} accessibilityRole="alert">
+                <Text style={styles.successBannerText}>{avisoGuardado}</Text>
+              </View>
+            ) : null}
+
+            <AppButton
+              label="Guardar muro público"
+              variant="primary"
+              icon="check"
+              fullWidth
+              loading={guardando}
+              loadingLabel="Guardando cambios..."
+              done={guardadoOk}
+              doneLabel="Muro público guardado"
+              onPress={handleGuardarMuro}
+              style={{ marginTop: 14 }}
+            />
+          </View>
+        </View>
+      ) : (
+        /* Vista previa exacta de cómo ven los visitantes/estudiantes el muro */
+        <View style={styles.stack}>
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Biografía y enfoque pedagógico</Text>
+            <Text style={styles.previewBody}>{bio}</Text>
+
+            <Text style={[styles.cardTitle, { marginTop: 14 }]}>Cátedras certificadas</Text>
+            <View style={styles.chipsWrap}>
+              {areasSeleccionadas.map((a) => (
+                <View key={a} style={[styles.chip, styles.chipActive]}>
+                  <Text style={[styles.chipText, styles.chipTextActive]}>{a}</Text>
+                </View>
+              ))}
+            </View>
+          </View>
+
+          <ArtistMediaWall trayectoria={trayectoria} muestras={muestras} />
+        </View>
+      )}
+
+      {/* Datos privados de la cuenta */}
+      <View style={[styles.card, { marginTop: 14 }]}>
+        <Text style={styles.cardTitle}>Datos privados de tu cuenta</Text>
         <View style={styles.infoList}>
           <View style={styles.infoRow}>
             <Text style={styles.infoLabel}>Correo registrado</Text>
@@ -110,16 +519,31 @@ export default function TeacherProfileScreen({
           ) : null}
         </View>
         <Text style={styles.privacyHint}>
-          Estos datos son privados y nunca se muestran a visitantes ni estudiantes.
+          Estos datos son privados y nunca se muestran en tu Muro Público del Artista.
         </Text>
       </View>
 
       <TeacherReviewsSection
         profesorId={usuario.id}
         nombreProfesor={usuario.nombre_completo}
-        areasDisponibles={areasCertificadas}
+        areasDisponibles={areasSeleccionadas}
         allowSubmit={false}
         onResumenChange={setResumenValoracion}
+      />
+
+      <ConfirmModal
+        visible={muestraPorEliminar !== null}
+        title="¿Quitar esta muestra del muro?"
+        description={
+          muestraPorEliminar
+            ? `Se quitará "${muestraPorEliminar.titulo}" de tu lista. Recuerda pulsar "Guardar muro público" para aplicar el cambio.`
+            : ''
+        }
+        confirmLabel="Quitar muestra"
+        cancelLabel="Cancelar"
+        destructive
+        onCancel={() => setMuestraPorEliminar(null)}
+        onConfirm={confirmarEliminarMuestra}
       />
     </View>
   );
@@ -127,13 +551,16 @@ export default function TeacherProfileScreen({
 
 const styles = StyleSheet.create({
   container: {
-    paddingBottom: 16,
+    paddingBottom: 20,
+  },
+  stack: {
+    gap: 14,
   },
   heroCard: {
     backgroundColor: THEME.navy,
     borderRadius: RADII.lg,
     padding: 18,
-    marginBottom: 14,
+    marginBottom: 12,
     ...SHADOWS.card,
   },
   topBadgeRow: {
@@ -188,6 +615,35 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginTop: 6,
   },
+  modeSwitch: {
+    flexDirection: 'row',
+    backgroundColor: THEME.surface,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    borderColor: THEME.borderUi,
+    padding: 4,
+    gap: 4,
+    marginBottom: 14,
+  },
+  modeBtn: {
+    flex: 1,
+    minHeight: LAYOUT.minTapTarget,
+    borderRadius: RADII.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 10,
+  },
+  modeBtnActive: {
+    backgroundColor: THEME.primary,
+  },
+  modeBtnText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: THEME.textMuted,
+  },
+  modeBtnTextActive: {
+    color: THEME.surface,
+  },
   card: {
     backgroundColor: THEME.surface,
     borderRadius: RADII.lg,
@@ -197,10 +653,23 @@ const styles = StyleSheet.create({
     ...SHADOWS.card,
   },
   cardTitle: {
-    fontSize: 15,
+    fontSize: 15.5,
     fontWeight: '700',
     color: THEME.textTitle,
+    marginBottom: 6,
+  },
+  cardSub: {
+    fontSize: 13,
+    color: THEME.textMuted,
+    lineHeight: 19,
+    marginBottom: 12,
+  },
+  fieldLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: THEME.textTitle,
     marginBottom: 8,
+    marginTop: 4,
   },
   chipsWrap: {
     flexDirection: 'row',
@@ -208,17 +677,94 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   chip: {
-    backgroundColor: THEME.surfaceSub,
+    backgroundColor: THEME.background,
     borderWidth: 1,
     borderColor: THEME.borderUi,
     borderRadius: RADII.pill,
     paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingVertical: 7,
+  },
+  chipActive: {
+    backgroundColor: THEME.primary,
+    borderColor: THEME.primary,
   },
   chipText: {
     fontSize: 12.5,
     fontWeight: '600',
+    color: THEME.textBody,
+  },
+  chipTextActive: {
+    color: THEME.surface,
+  },
+  addSampleBox: {
+    backgroundColor: THEME.background,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    borderColor: THEME.borderSoft,
+    padding: 12,
+  },
+  typeToggleRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 12,
+  },
+  typeToggleBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: LAYOUT.minTapTarget,
+    borderRadius: RADII.sm,
+    backgroundColor: THEME.surface,
+    borderWidth: 1,
+    borderColor: THEME.borderUi,
+  },
+  typeToggleBtnActive: {
+    backgroundColor: THEME.primary,
+    borderColor: THEME.primary,
+  },
+  typeToggleText: {
+    fontSize: 13,
+    fontWeight: '600',
     color: THEME.primary,
+  },
+  typeToggleTextActive: {
+    color: THEME.surface,
+  },
+  inlineError: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: THEME.dangerText,
+    marginBottom: 10,
+  },
+  errorBanner: {
+    backgroundColor: THEME.dangerTint,
+    borderRadius: RADII.sm,
+    padding: 10,
+    marginTop: 12,
+  },
+  errorBannerText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: THEME.dangerText,
+  },
+  successBanner: {
+    backgroundColor: THEME.successTint,
+    borderRadius: RADII.sm,
+    padding: 10,
+    marginTop: 12,
+  },
+  successBannerText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: THEME.successText,
+    lineHeight: 19,
+  },
+  previewBody: {
+    fontSize: 14,
+    color: THEME.textBody,
+    lineHeight: 21,
   },
   infoList: {
     gap: 10,

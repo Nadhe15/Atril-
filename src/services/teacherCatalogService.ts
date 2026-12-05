@@ -1,17 +1,26 @@
 // src/services/teacherCatalogService.ts
 /**
- * Directorio Público de Docentes y Cátedras Oficiales — ATRIL v5.0 (Fundaoboe — 100 % Online).
- * - Desacoplado de `escrowService` y `escrowCalculator` (CLN-01).
- * - Lee `nombre_publico`, `area_principal`, `areas_certificadas` y `nivel_docente` sin exponer PII (SEG-03, ROB-04).
- * - Soporta paginación `.range()` (ROB-03) y no devuelve perfiles equivocados ante un ID desconocido (ROB-04).
+ * Directorio Público de Docentes y Muro Público del Artista — ATRIL v5.0 (Fundaoboe — 100 % Online).
+ * - Lee `nombre_publico`, `bio`, `trayectoria`, `muestras_multimedia`, `area_principal`,
+ *   `areas_certificadas` y `nivel_docente` sin exponer PII (SEG-03, ROB-04).
+ * - Soporta paginación `.range()` (ROB-03), compatibilidad pre-migración 20261205/20261206
+ *   y validación estricta de enlaces multimedia HTTPS de plataformas permitidas.
  */
 import { supabase } from '../lib/supabase';
 import {
+  ActualizarMuroArtistaInput,
   DocenteCatalogoItem,
   FiltrosCatalogoDocentes,
   ModalidadClase,
+  MuestraMultimediaArtista,
 } from '../types/atril.types';
 import { createCorrelationId, logger } from '../lib/logger';
+import {
+  esIdentificadorSeguro,
+  MAX_MUESTRAS_MULTIMEDIA,
+  validarMuestraMultimedia,
+  validarMuroPublicoArtista,
+} from '../lib/validation';
 
 export const AREAS_CATEDRAS_OFICIALES: readonly string[] = [
   'Oboe Sinfónico',
@@ -33,16 +42,49 @@ interface PerfilProfesorJoinRow {
   user_id: string;
   nombre_publico?: string | null;
   bio: string | null;
+  trayectoria?: string | null;
   area_principal?: string | null;
   areas_certificadas?: string[] | null;
   instrumentos: string[] | null;
   modalidades: string[] | null;
   verificado_fundaoboe: boolean | null;
   nivel_docente?: string | null;
+  muestras_multimedia?: unknown;
   usuarios?:
     | { id: string; nombre_completo: string }
     | { id: string; nombre_completo: string }[]
     | null;
+}
+
+/**
+ * Normaliza y sanitiza muestras multimedia provenientes de BD (defensa en profundidad:
+ * descarta enlaces que no cumplan la lista blanca HTTPS o superen el límite máximo).
+ */
+export function sanitizarMuestrasMultimedia(raw: unknown): MuestraMultimediaArtista[] {
+  if (!Array.isArray(raw)) return [];
+  const limpias: MuestraMultimediaArtista[] = [];
+  const vistas = new Set<string>();
+
+  for (const item of raw) {
+    if (limpias.length >= MAX_MUESTRAS_MULTIMEDIA) break;
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const valid = validarMuestraMultimedia({
+      id: typeof rec.id === 'string' ? rec.id : undefined,
+      titulo: typeof rec.titulo === 'string' ? rec.titulo : '',
+      tipo: rec.tipo === 'audio' ? 'audio' : 'video',
+      url: typeof rec.url === 'string' ? rec.url : '',
+      descripcion: typeof rec.descripcion === 'string' ? rec.descripcion : undefined,
+    });
+    if (valid.esValida && valid.muestraNormalizada) {
+      const key = valid.muestraNormalizada.url.toLowerCase();
+      if (!vistas.has(key)) {
+        vistas.add(key);
+        limpias.push(valid.muestraNormalizada);
+      }
+    }
+  }
+  return limpias;
 }
 
 /**
@@ -55,11 +97,23 @@ const DOCENTES_INSTITUCIONALES_FALLBACK: DocenteCatalogoItem[] = [
     profesor_id: '99999999-9999-9999-9999-999999999999',
     nombre: 'Mtro. José Gregorio Sanabria',
     bio: 'Solista principal y formador titular de la Academia Fundaoboe. Especialista en técnica de embocadura, calibración de cañas y repertorio orquestal 100 % online.',
+    trayectoria:
+      'Más de 18 años en formación orquestal sinfónica, talleres internacionales de construcción de cañas y dirección de la cátedra principal de Oboe en Fundaoboe.',
     areaPrincipal: 'Oboe Sinfónico',
     areasCertificadas: ['Oboe Sinfónico', 'Lenguaje Musical', 'Armonía'],
     instrumentos: ['Oboe Sinfónico', 'Lenguaje Musical', 'Armonía'],
     modalidades: ['online_en_vivo'],
     nivel_docente: 'Maestro Titular • Solista Fundaoboe',
+    muestrasMultimedia: [
+      {
+        id: 'demo-oboe-1',
+        titulo: 'Estudio de sonido y embocadura en Oboe Sinfónico',
+        tipo: 'video',
+        url: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ',
+        plataforma: 'youtube',
+        descripcion: 'Demostración de postura, columna de aire y articulación.',
+      },
+    ],
     verificado_fundaoboe: true,
   },
   {
@@ -67,11 +121,14 @@ const DOCENTES_INSTITUCIONALES_FALLBACK: DocenteCatalogoItem[] = [
     profesor_id: '88888888-8888-8888-8888-888888888888',
     nombre: 'Prof. Valentina Meneses',
     bio: 'Cátedra superior de Fagot y Música de Cámara. 12 años de experiencia en formación sinfónica juvenil, postura e interpretación académica en línea.',
+    trayectoria:
+      'Egresada con honores en interpretación de Fagot. Integrante de ensambles sinfónicos y formadora de jóvenes músicos en modalidad virtual.',
     areaPrincipal: 'Fagot',
     areasCertificadas: ['Fagot', 'Lenguaje Musical'],
     instrumentos: ['Fagot', 'Lenguaje Musical'],
     modalidades: ['online_en_vivo'],
     nivel_docente: 'Cátedra Superior • Aval Fundaoboe',
+    muestrasMultimedia: [],
     verificado_fundaoboe: true,
   },
   {
@@ -79,11 +136,14 @@ const DOCENTES_INSTITUCIONALES_FALLBACK: DocenteCatalogoItem[] = [
     profesor_id: '77777777-7777-7777-7777-777777777777',
     nombre: 'Mtro. Leonardo Montilla',
     bio: 'Concertista y pedagogo de Guitarra Clásica y Cuatro Venezolano. Especialista en polifonía, repertorio tradicional venezolano y lectura aplicada online.',
+    trayectoria:
+      'Concertista invitado en festivales latinoamericanos de guitarra clásica y arreglista para cuerdas pulsadas venezolanas.',
     areaPrincipal: 'Guitarra Clásica',
     areasCertificadas: ['Guitarra Clásica', 'Cuatro Venezolano', 'Armonía'],
     instrumentos: ['Guitarra Clásica', 'Cuatro Venezolano', 'Armonía'],
     modalidades: ['online_en_vivo'],
     nivel_docente: 'Concertista Titular • Cátedra de Cuerdas Pulsadas',
+    muestrasMultimedia: [],
     verificado_fundaoboe: true,
   },
   {
@@ -91,11 +151,14 @@ const DOCENTES_INSTITUCIONALES_FALLBACK: DocenteCatalogoItem[] = [
     profesor_id: '66666666-6666-6666-6666-666666666666',
     nombre: 'Prof. Mariana Salcedo',
     bio: 'Violinista sinfónica y preparadora de fila. Enfoque en afinación, golpes de arco, técnica de mano izquierda y preparación de audiciones online.',
+    trayectoria:
+      'Primera fila de violines y docente de preparación de audiciones sinfónicas para estudiantes de nivel intermedio y avanzado.',
     areaPrincipal: 'Violín',
     areasCertificadas: ['Violín', 'Lenguaje Musical'],
     instrumentos: ['Violín', 'Lenguaje Musical'],
     modalidades: ['online_en_vivo'],
     nivel_docente: 'Formadora Orquestal • Cátedra de Violín',
+    muestrasMultimedia: [],
     verificado_fundaoboe: true,
   },
   {
@@ -103,11 +166,14 @@ const DOCENTES_INSTITUCIONALES_FALLBACK: DocenteCatalogoItem[] = [
     profesor_id: '55555555-5555-5555-5555-555555555555',
     nombre: 'Prof. Adriana Villamizar',
     bio: 'Cátedra de Canto Lírico, técnica vocal, respiración diafragmática y entrenamiento auditivo para jóvenes y adultos en formación académica online.',
+    trayectoria:
+      'Soprano lírica y pedagoga vocal certificada con trayectoria en dirección coral juvenil y técnica saludable de proyección.',
     areaPrincipal: 'Canto',
     areasCertificadas: ['Canto', 'Lenguaje Musical', 'Armonía'],
     instrumentos: ['Canto', 'Lenguaje Musical', 'Armonía'],
     modalidades: ['online_en_vivo'],
     nivel_docente: 'Pedagoga Vocal Certificada • Aval Fundaoboe',
+    muestrasMultimedia: [],
     verificado_fundaoboe: true,
   },
 ];
@@ -164,12 +230,14 @@ function mapearFilaADocenteCatalogo(row: PerfilProfesorJoinRow): DocenteCatalogo
     bio:
       row.bio?.trim() ||
       'Docente verificado por el consejo académico de Fundaoboe para formación musical 100 % online.',
+    trayectoria: row.trayectoria?.trim() || '',
     areaPrincipal,
     areasCertificadas,
     instrumentos: areasCertificadas,
     modalidades: ['online_en_vivo'],
     nivel_docente:
       row.nivel_docente?.trim() || 'Docente Certificado • Aval Fundaoboe',
+    muestrasMultimedia: sanitizarMuestrasMultimedia(row.muestras_multimedia),
     verificado_fundaoboe: Boolean(row.verificado_fundaoboe ?? true),
   };
 }
@@ -196,9 +264,71 @@ function aplicarFiltrosLocales(
   });
 }
 
+const SELECT_MURO_COMPLETO = `
+  id,
+  user_id,
+  nombre_publico,
+  bio,
+  trayectoria,
+  area_principal,
+  areas_certificadas,
+  instrumentos,
+  modalidades,
+  nivel_docente,
+  muestras_multimedia,
+  verificado_fundaoboe,
+  usuarios (
+    id,
+    nombre_completo
+  )
+`;
+
+const SELECT_PRE_20261206 = `
+  id,
+  user_id,
+  nombre_publico,
+  bio,
+  area_principal,
+  areas_certificadas,
+  instrumentos,
+  modalidades,
+  nivel_docente,
+  verificado_fundaoboe,
+  usuarios (
+    id,
+    nombre_completo
+  )
+`;
+
+const SELECT_PRE_20261205 = `
+  id,
+  user_id,
+  bio,
+  area_principal,
+  areas_certificadas,
+  instrumentos,
+  modalidades,
+  nivel_docente,
+  verificado_fundaoboe,
+  usuarios (
+    id,
+    nombre_completo
+  )
+`;
+
+function esErrorColumnaFaltante(error: { message?: string } | null | undefined): boolean {
+  const msg = (error?.message || '').toLowerCase();
+  return (
+    msg.includes('column') ||
+    msg.includes('trayectoria') ||
+    msg.includes('muestras_multimedia') ||
+    msg.includes('nombre_publico')
+  );
+}
+
 /**
- * Consulta el directorio de docentes verificados por Fundaoboe (100 % online).
- * Prioriza la vista/campos públicos sin leer columnas privadas de `public.usuarios` (SEG-03).
+ * Consulta el directorio de docentes verificados por Fundaoboe (100 % online)
+ * junto con su Muro Público del Artista (biografía, trayectoria y muestras multimedia).
  */
 export async function obtenerCatalogoDocentes(
   filtros?: FiltrosCatalogoDocentes
@@ -209,52 +339,30 @@ export async function obtenerCatalogoDocentes(
   const offset = Math.max(0, filtros?.offset ?? 0);
 
   try {
-    const SELECT_CON_NOMBRE_PUBLICO = `
-        id,
-        user_id,
-        nombre_publico,
-        bio,
-        area_principal,
-        areas_certificadas,
-        instrumentos,
-        modalidades,
-        nivel_docente,
-        verificado_fundaoboe,
-        usuarios (
-          id,
-          nombre_completo
-        )
-      `;
-    const SELECT_COMPAT_PRE_20261205 = `
-        id,
-        user_id,
-        bio,
-        area_principal,
-        areas_certificadas,
-        instrumentos,
-        modalidades,
-        nivel_docente,
-        verificado_fundaoboe,
-        usuarios (
-          id,
-          nombre_completo
-        )
-      `;
-
     let { data, error } = await supabase
       .from('perfiles_profesores')
-      .select(SELECT_CON_NOMBRE_PUBLICO)
+      .select(SELECT_MURO_COMPLETO)
       .eq('verificado_fundaoboe', true)
       .range(offset, offset + limit - 1);
 
-    if (error && (error.message || '').toLowerCase().includes('nombre_publico')) {
-      const retry = await supabase
+    if (error && esErrorColumnaFaltante(error)) {
+      const retry1 = await supabase
         .from('perfiles_profesores')
-        .select(SELECT_COMPAT_PRE_20261205)
+        .select(SELECT_PRE_20261206)
         .eq('verificado_fundaoboe', true)
         .range(offset, offset + limit - 1);
-      data = retry.data as typeof data;
-      error = retry.error;
+      data = retry1.data as typeof data;
+      error = retry1.error;
+
+      if (error && esErrorColumnaFaltante(error)) {
+        const retry2 = await supabase
+          .from('perfiles_profesores')
+          .select(SELECT_PRE_20261205)
+          .eq('verificado_fundaoboe', true)
+          .range(offset, offset + limit - 1);
+        data = retry2.data as typeof data;
+        error = retry2.error;
+      }
     }
 
     if (!error && data && data.length > 0) {
@@ -300,7 +408,7 @@ export async function obtenerCatalogoDocentes(
 }
 
 /**
- * Obtiene el perfil académico de un docente por su identificador (`profesor_id` o `id`).
+ * Obtiene el perfil académico y Muro Público de un docente por su identificador (`profesor_id` o `id`).
  * ROB-04: Si el ID no existe, lanza un error explícito en lugar de retornar otro profesor.
  */
 export async function obtenerDocentePorId(
@@ -317,8 +425,207 @@ export async function obtenerDocentePorId(
   );
 
   if (!encontrado) {
-    throw new Error('No se encontró un perfil de docente verificado para el identificador solicitado.');
+    throw new Error(
+      'No se encontró un perfil de docente verificado para el identificador solicitado.'
+    );
   }
 
   return encontrado;
+}
+
+/**
+ * Consulta la ficha editable propia del docente autenticado en `perfiles_profesores`.
+ */
+export async function obtenerPerfilDocentePropio(
+  userId: string
+): Promise<DocenteCatalogoItem | null> {
+  if (!userId || !esIdentificadorSeguro(userId)) {
+    return null;
+  }
+
+  let { data, error } = await supabase
+    .from('perfiles_profesores')
+    .select(SELECT_MURO_COMPLETO)
+    .eq('user_id', userId.trim())
+    .maybeSingle();
+
+  if (error && esErrorColumnaFaltante(error)) {
+    const retry1 = await supabase
+      .from('perfiles_profesores')
+      .select(SELECT_PRE_20261206)
+      .eq('user_id', userId.trim())
+      .maybeSingle();
+    data = retry1.data as typeof data;
+    error = retry1.error;
+
+    if (error && esErrorColumnaFaltante(error)) {
+      const retry2 = await supabase
+        .from('perfiles_profesores')
+        .select(SELECT_PRE_20261205)
+        .eq('user_id', userId.trim())
+        .maybeSingle();
+      data = retry2.data as typeof data;
+      error = retry2.error;
+    }
+  }
+
+  if (error || !data) {
+    return null;
+  }
+
+  return mapearFilaADocenteCatalogo(data as unknown as PerfilProfesorJoinRow);
+}
+
+/**
+ * Guarda o actualiza el Muro Público del Artista (biografía, trayectoria, cátedras y muestras
+ * multimedia de audio/video) validando todas las reglas de negocio y seguridad.
+ */
+export async function guardarMuroPublicoArtista(
+  input: ActualizarMuroArtistaInput
+): Promise<{ perfil: DocenteCatalogoItem; avisoCompatibilidad?: string }> {
+  const correlationId = createCorrelationId('wall');
+  const startedAt = Date.now();
+
+  if (!input.userId || !esIdentificadorSeguro(input.userId)) {
+    throw new Error('Identificador de docente inválido para actualizar el muro.');
+  }
+
+  const areasHomologadas = Array.from(
+    new Set(
+      (input.areasCertificadas || [])
+        .map((a) => homologarAreaMusical(a))
+        .filter((a) => a.trim().length > 0)
+    )
+  );
+  const areaPrincipal = input.areaPrincipal
+    ? homologarAreaMusical(input.areaPrincipal)
+    : areasHomologadas[0] ?? 'Oboe Sinfónico';
+  if (!areasHomologadas.includes(areaPrincipal)) {
+    areasHomologadas.unshift(areaPrincipal);
+  }
+
+  const validacion = validarMuroPublicoArtista({
+    bio: input.bio,
+    trayectoria: input.trayectoria,
+    areasCertificadas: areasHomologadas,
+    muestrasMultimedia: input.muestrasMultimedia,
+  });
+
+  if (!validacion.esValido) {
+    const primerError = Object.values(validacion.errores)[0] || 'Datos del muro inválidos.';
+    throw new Error(primerError);
+  }
+
+  const muestrasValidadas: MuestraMultimediaArtista[] = [];
+  for (const m of input.muestrasMultimedia) {
+    const res = validarMuestraMultimedia(m);
+    if (!res.esValida || !res.muestraNormalizada) {
+      throw new Error(res.error || 'Una muestra multimedia no cumple las reglas de seguridad.');
+    }
+    muestrasValidadas.push(res.muestraNormalizada);
+  }
+
+  const bioLimpia = input.bio.trim();
+  const trayectoriaLimpia = (input.trayectoria || '').trim();
+  const nombrePublicoLimpio = (input.nombrePublico || '').trim() || 'Maestro Verificado Fundaoboe';
+  const nivelLimpio =
+    (input.nivelDocente || '').trim() || 'Docente Certificado • Aval Fundaoboe';
+
+  const payloadCompleto = {
+    user_id: input.userId.trim(),
+    nombre_publico: nombrePublicoLimpio,
+    bio: bioLimpia,
+    trayectoria: trayectoriaLimpia,
+    area_principal: areaPrincipal,
+    areas_certificadas: areasHomologadas,
+    instrumentos: areasHomologadas,
+    modalidades: ['online_en_vivo'],
+    nivel_docente: nivelLimpio,
+    muestras_multimedia: muestrasValidadas,
+    verificado_fundaoboe: true,
+  };
+
+  let avisoCompatibilidad: string | undefined;
+
+  let { data, error } = await supabase
+    .from('perfiles_profesores')
+    .upsert([payloadCompleto], { onConflict: 'user_id' })
+    .select('*')
+    .single();
+
+  if (error && esErrorColumnaFaltante(error)) {
+    // Respaldo controlado si la BD remota aún no aplicó la migración 20261206 (o 20261205)
+    const payloadBase = {
+      user_id: input.userId.trim(),
+      bio: bioLimpia,
+      area_principal: areaPrincipal,
+      areas_certificadas: areasHomologadas,
+      instrumentos: areasHomologadas,
+      modalidades: ['online_en_vivo'],
+      nivel_docente: nivelLimpio,
+      verificado_fundaoboe: true,
+    };
+    const retry = await supabase
+      .from('perfiles_profesores')
+      .upsert([payloadBase], { onConflict: 'user_id' })
+      .select('*')
+      .single();
+    data = retry.data;
+    error = retry.error;
+    if (!error) {
+      avisoCompatibilidad =
+        'Se guardaron tu biografía y cátedras. Para persistir trayectoria y enlaces multimedia en Supabase, aplica la migración 20261206_v5_muro_publico_artista.sql.';
+    }
+  }
+
+  if (error || !data) {
+    const err = new Error(
+      'No se pudo guardar tu Muro Público del Artista en Supabase. Verifica tu sesión e intenta de nuevo.'
+    );
+    logger.error({
+      flow: 'artist_wall',
+      action: 'guardar_muro_publico_artista',
+      correlationId,
+      actorRole: 'docente',
+      status: 'error',
+      durationMs: Date.now() - startedAt,
+      metadata: { userId: input.userId },
+      error: error || err,
+      errorCode: 'ARTIST_WALL_SAVE_FAILED',
+    });
+    throw err;
+  }
+
+  const perfil = mapearFilaADocenteCatalogo({
+    ...(data as unknown as PerfilProfesorJoinRow),
+    nombre_publico:
+      (data as Record<string, unknown>).nombre_publico
+        ? String((data as Record<string, unknown>).nombre_publico)
+        : nombrePublicoLimpio,
+    trayectoria:
+      (data as Record<string, unknown>).trayectoria !== undefined
+        ? String((data as Record<string, unknown>).trayectoria ?? '')
+        : trayectoriaLimpia,
+    muestras_multimedia:
+      (data as Record<string, unknown>).muestras_multimedia !== undefined
+        ? (data as Record<string, unknown>).muestras_multimedia
+        : muestrasValidadas,
+  });
+
+  logger.info({
+    flow: 'artist_wall',
+    action: 'guardar_muro_publico_artista',
+    correlationId,
+    actorRole: 'docente',
+    status: 'ok',
+    durationMs: Date.now() - startedAt,
+    metadata: {
+      userId: input.userId,
+      totalAreas: areasHomologadas.length,
+      totalMuestras: muestrasValidadas.length,
+      compatFallback: Boolean(avisoCompatibilidad),
+    },
+  });
+
+  return { perfil, avisoCompatibilidad };
 }

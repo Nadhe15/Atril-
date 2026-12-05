@@ -9,6 +9,7 @@ import React, { useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import THEME, { LAYOUT, RADII, SHADOWS } from '../constants/theme';
 import TeacherReviewsSection from '../components/TeacherReviewsSection';
+import ArtistMediaWall from '../components/ArtistMediaWall';
 import AppButton from '../components/AppButton';
 import AppIcon from '../components/AppIcon';
 import { obtenerOCrearConversacion } from '../services/chatService';
@@ -124,7 +125,7 @@ export default function TeacherDetailScreen({
 
       {/* Biografía y Cátedras */}
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>Trayectoria y enfoque pedagógico</Text>
+        <Text style={styles.cardTitle}>Biografía y enfoque pedagógico</Text>
         <Text style={styles.bioText}>{docente.bio}</Text>
 
         <Text style={[styles.cardTitle, { marginTop: 16 }]}>
@@ -172,6 +173,14 @@ export default function TeacherDetailScreen({
           loadingLabel="Abriendo conversación..."
           onPress={handleIniciarChat}
           style={{ marginTop: 14 }}
+        />
+      </View>
+
+      {/* Muro Público del Artista: Trayectoria y Muestras Multimedia */}
+      <View style={{ marginTop: 14 }}>
+        <ArtistMediaWall
+          trayectoria={docente.trayectoria}
+          muestras={docente.muestrasMultimedia || []}
         />
       </View>
 

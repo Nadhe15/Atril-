@@ -50,6 +50,7 @@ import AppIcon from '../components/AppIcon';
 import FormInput from '../components/FormInput';
 import LegalModal, { LegalTab } from '../components/LegalModal';
 import SkeletonCardList from '../components/SkeletonLoader';
+import ArtistMediaWall from '../components/ArtistMediaWall';
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
@@ -91,8 +92,9 @@ export default function AuthLandingScreen({
   const [legalModalTab, setLegalModalTab] = useState<LegalTab | null>(null);
   const [mostrarAyudaClave, setMostrarAyudaClave] = useState(false);
 
-  // Directorio externo público
+  // Directorio externo público y Muro Público del Artista
   const [docentesExternos, setDocentesExternos] = useState<DocenteCatalogoItem[]>([]);
+  const [artistaMuroActivo, setArtistaMuroActivo] = useState<DocenteCatalogoItem | null>(null);
   const [cargandoDocentes, setCargandoDocentes] = useState(false);
   const [errorDocentes, setErrorDocentes] = useState<string | null>(null);
 
@@ -704,65 +706,140 @@ export default function AuthLandingScreen({
             </View>
           )}
 
-          {/* SECCIÓN 2: DIRECTORIO PÚBLICO DE PROFESORES (VISTA EXTERNA) */}
+          {/* SECCIÓN 2: DIRECTORIO PÚBLICO DE PROFESORES Y MURO PÚBLICO DEL ARTISTA */}
           {seccion === 'profesores' && (
-            <View style={styles.card}>
-              <Text style={styles.sectionHeading}>Directorio público de las 8 cátedras</Text>
-              <Text style={styles.sectionSub}>
-                Explora los profesores verificados por Fundaoboe sin iniciar sesión. Para ver
-                perfiles completos y abrir el chat interno necesitas una cuenta verificada.
-              </Text>
+            artistaMuroActivo ? (
+              <View style={styles.publicWallContainer}>
+                <TouchableOpacity
+                  style={styles.backWallBtn}
+                  onPress={() => setArtistaMuroActivo(null)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Volver al directorio público"
+                >
+                  <AppIcon name="back" size={16} color={THEME.primary} />
+                  <Text style={styles.backWallText}>Volver al directorio</Text>
+                </TouchableOpacity>
 
-              {cargandoDocentes ? (
-                <SkeletonCardList count={3} compact />
-              ) : errorDocentes ? (
-                <View style={styles.generalError}>
-                  <Text style={styles.generalErrorText}>{errorDocentes}</Text>
-                  <AppButton
-                    label="Reintentar"
-                    variant="secondary"
-                    compact
-                    onPress={cargarVistaExterna}
-                  />
-                </View>
-              ) : docentesExternos.length === 0 ? (
-                <View style={styles.emptyPublic}>
-                  <Text style={styles.emptyPublicTitle}>
-                    No hay docentes publicados en este momento
+                <View style={styles.publicWallHero}>
+                  <View style={styles.publicWallBadge}>
+                    <AppIcon name="shield" size={13} color={THEME.gold} />
+                    <Text style={styles.publicWallBadgeText}>
+                      Muro Público del Artista · Fundaoboe
+                    </Text>
+                  </View>
+                  <Text style={styles.publicWallName}>{artistaMuroActivo.nombre}</Text>
+                  <Text style={styles.publicWallLevel}>
+                    {artistaMuroActivo.nivel_docente}
                   </Text>
+                  <Text style={styles.publicWallModality}>
+                    {artistaMuroActivo.areaPrincipal} · Modalidad 100 % online
+                  </Text>
+                </View>
+
+                <View style={styles.card}>
+                  <Text style={styles.sectionHeading}>Biografía y enfoque pedagógico</Text>
+                  <Text style={styles.aboutBody}>{artistaMuroActivo.bio}</Text>
+
+                  <Text style={styles.publicChipsTitle}>Cátedras certificadas</Text>
+                  <View style={styles.publicChipsWrap}>
+                    {artistaMuroActivo.areasCertificadas.map((a) => (
+                      <View key={a} style={styles.publicChip}>
+                        <Text style={styles.publicChipText}>{a}</Text>
+                      </View>
+                    ))}
+                  </View>
+                </View>
+
+                <ArtistMediaWall
+                  trayectoria={artistaMuroActivo.trayectoria}
+                  muestras={artistaMuroActivo.muestrasMultimedia || []}
+                />
+
+                <View style={styles.card}>
+                  <View style={styles.publicPrivacyRow}>
+                    <AppIcon name="lock" size={15} color={THEME.primary} />
+                    <Text style={styles.publicPrivacyText}>
+                      Por seguridad institucional, el contacto se realiza únicamente dentro del
+                      chat interno de ATRIL con cuenta verificada.
+                    </Text>
+                  </View>
                   <AppButton
-                    label="Actualizar"
-                    variant="secondary"
-                    icon="refresh"
-                    compact
-                    onPress={cargarVistaExterna}
+                    label="Ingresar para contactar por chat"
+                    variant="primary"
+                    icon="chat"
+                    fullWidth
+                    onPress={() => {
+                      setArtistaMuroActivo(null);
+                      setSeccion('acceso');
+                      setModoAuth('login');
+                    }}
+                    style={{ marginTop: 12 }}
                   />
                 </View>
-              ) : (
-                <View style={styles.publicList}>
-                  {docentesExternos.map((d) => (
-                    <View key={d.id} style={styles.publicTeacherRow}>
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.publicTeacherName}>{d.nombre}</Text>
-                        <Text style={styles.publicTeacherArea}>
-                          {d.areaPrincipal} · 100 % online
-                        </Text>
-                      </View>
-                      <AppButton
-                        label="Ingresar"
-                        variant="secondary"
-                        icon="lock"
-                        compact
-                        onPress={() => {
-                          setSeccion('acceso');
-                          setModoAuth('login');
-                        }}
-                      />
-                    </View>
-                  ))}
-                </View>
-              )}
-            </View>
+              </View>
+            ) : (
+              <View style={styles.card}>
+                <Text style={styles.sectionHeading}>Directorio público de las 8 cátedras</Text>
+                <Text style={styles.sectionSub}>
+                  Explora el Muro Público del Artista de cada profesor verificado por Fundaoboe
+                  (biografía, trayectoria y muestras de audio o video). Para coordinar clases por
+                  chat necesitas una cuenta verificada.
+                </Text>
+
+                {cargandoDocentes ? (
+                  <SkeletonCardList count={3} compact />
+                ) : errorDocentes ? (
+                  <View style={styles.generalError}>
+                    <Text style={styles.generalErrorText}>{errorDocentes}</Text>
+                    <AppButton
+                      label="Reintentar"
+                      variant="secondary"
+                      compact
+                      onPress={cargarVistaExterna}
+                    />
+                  </View>
+                ) : docentesExternos.length === 0 ? (
+                  <View style={styles.emptyPublic}>
+                    <Text style={styles.emptyPublicTitle}>
+                      No hay docentes publicados en este momento
+                    </Text>
+                    <AppButton
+                      label="Actualizar"
+                      variant="secondary"
+                      icon="refresh"
+                      compact
+                      onPress={cargarVistaExterna}
+                    />
+                  </View>
+                ) : (
+                  <View style={styles.publicList}>
+                    {docentesExternos.map((d) => {
+                      const totalMuestras = d.muestrasMultimedia?.length || 0;
+                      return (
+                        <View key={d.id} style={styles.publicTeacherRow}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.publicTeacherName}>{d.nombre}</Text>
+                            <Text style={styles.publicTeacherArea}>
+                              {d.areaPrincipal} · 100 % online
+                              {totalMuestras > 0
+                                ? ` · ${totalMuestras} muestra${totalMuestras === 1 ? '' : 's'}`
+                                : ''}
+                            </Text>
+                          </View>
+                          <AppButton
+                            label="Ver muro"
+                            variant="secondary"
+                            icon="music"
+                            compact
+                            onPress={() => setArtistaMuroActivo(d)}
+                          />
+                        </View>
+                      );
+                    })}
+                  </View>
+                )}
+              </View>
+            )
           )}
 
           {/* SECCIÓN 3: QUIÉNES SOMOS */}
@@ -1200,5 +1277,97 @@ const styles = StyleSheet.create({
     color: THEME.textBody,
     lineHeight: 21,
     marginBottom: 10,
+  },
+  publicWallContainer: {
+    gap: 12,
+  },
+  backWallBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: LAYOUT.minTapTarget,
+    alignSelf: 'flex-start',
+  },
+  backWallText: {
+    fontSize: 13.5,
+    fontWeight: '600',
+    color: THEME.primary,
+  },
+  publicWallHero: {
+    backgroundColor: THEME.navy,
+    borderRadius: RADII.lg,
+    padding: 18,
+    ...SHADOWS.card,
+  },
+  publicWallBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    alignSelf: 'flex-start',
+    backgroundColor: THEME.navySurface,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADII.sm,
+    marginBottom: 10,
+  },
+  publicWallBadgeText: {
+    color: THEME.gold,
+    fontSize: 11.5,
+    fontWeight: '600',
+  },
+  publicWallName: {
+    color: THEME.surface,
+    fontSize: 19,
+    fontWeight: '700',
+  },
+  publicWallLevel: {
+    color: THEME.surfaceSub,
+    fontSize: 13,
+    marginTop: 3,
+  },
+  publicWallModality: {
+    color: THEME.gold,
+    fontSize: 12,
+    fontWeight: '600',
+    marginTop: 6,
+  },
+  publicChipsTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: THEME.textTitle,
+    marginTop: 6,
+    marginBottom: 8,
+  },
+  publicChipsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  publicChip: {
+    backgroundColor: THEME.surfaceSub,
+    borderWidth: 1,
+    borderColor: THEME.borderUi,
+    borderRadius: RADII.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  publicChipText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: THEME.primary,
+  },
+  publicPrivacyRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    backgroundColor: THEME.surfaceSub,
+    borderRadius: RADII.md,
+    padding: 12,
+  },
+  publicPrivacyText: {
+    flex: 1,
+    fontSize: 12.5,
+    color: THEME.textMuted,
+    lineHeight: 18,
   },
 });

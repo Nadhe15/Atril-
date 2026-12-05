@@ -168,11 +168,13 @@ class QueryBuilder {
         user_id: row.user_id,
         nombre_publico: row.nombre_publico,
         bio: row.bio,
+        trayectoria: row.trayectoria,
         area_principal: row.area_principal,
         areas_certificadas: row.areas_certificadas,
         instrumentos: row.instrumentos,
         modalidades: row.modalidades,
         nivel_docente: row.nivel_docente,
+        muestras_multimedia: row.muestras_multimedia,
         verificado_fundaoboe: row.verificado_fundaoboe,
         usuarios: u ? { id: u.id, nombre_completo: u.nombre_completo } : null,
       };

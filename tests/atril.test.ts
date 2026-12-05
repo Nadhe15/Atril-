@@ -28,6 +28,9 @@ import {
   AREAS_CATEDRAS_OFICIALES,
   obtenerCatalogoDocentes,
   obtenerDocentePorId,
+  obtenerPerfilDocentePropio,
+  guardarMuroPublicoArtista,
+  sanitizarMuestrasMultimedia,
 } from '../src/services/teacherCatalogService';
 import {
   obtenerOCrearConversacion,
@@ -49,6 +52,10 @@ import {
   validarFormularioAuthV5,
   formatearNombrePublicoResena,
   esIdentificadorSeguro,
+  validarUrlMuestraMultimedia,
+  extraerYoutubeVideoId,
+  validarMuestraMultimedia,
+  validarMuroPublicoArtista,
 } from '../src/lib/validation';
 import { sanitizeLogMetadata, emitStructuredLog } from '../src/lib/logger';
 import { testDb } from './supabase-test-db';
@@ -919,6 +926,149 @@ describe('6. AUDITORÍA DE SEGURIDAD Y ROBUSTEZ — SEG-01..07 y ROB-01..04', ()
       () => obtenerDocentePorId('profesor-que-no-existe'),
       /No se encontró un perfil de docente verificado/
     );
+  });
+});
+
+describe('7. MURO PÚBLICO DEL ARTISTA — CU-018, CI-012 y E2E-004', () => {
+  beforeEach(() => {
+    testDb.reset();
+    limpiarCacheAdmin();
+    limpiarCacheChat();
+    resetCacheResenasLocal();
+  });
+
+  it('CU-018: validarUrlMuestraMultimedia acepta solo plataformas musicales HTTPS y bloquea protocolos/dominios inseguros', () => {
+    const yt = validarUrlMuestraMultimedia('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
+    assert.equal(yt.valida, true);
+    assert.equal(yt.plataforma, 'youtube');
+    assert.equal(yt.youtubeId, 'aqz-KE-bpKQ');
+
+    const ytShort = validarUrlMuestraMultimedia('https://youtu.be/aqz-KE-bpKQ');
+    assert.equal(ytShort.valida, true);
+    assert.equal(extraerYoutubeVideoId('https://youtu.be/aqz-KE-bpKQ'), 'aqz-KE-bpKQ');
+
+    assert.equal(validarUrlMuestraMultimedia('https://vimeo.com/123456789').plataforma, 'vimeo');
+    assert.equal(
+      validarUrlMuestraMultimedia('https://soundcloud.com/fundaoboe/obra-sinfonica').plataforma,
+      'soundcloud'
+    );
+    assert.equal(
+      validarUrlMuestraMultimedia('https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT').plataforma,
+      'spotify'
+    );
+    assert.equal(
+      validarUrlMuestraMultimedia('https://drive.google.com/file/d/abc123/view').plataforma,
+      'google_drive'
+    );
+
+    // Bloqueo estricto de XSS, HTTP inseguro y enlaces de contacto/pago por fuera de Fundaoboe
+    assert.equal(validarUrlMuestraMultimedia('javascript:alert(1)').valida, false);
+    assert.equal(validarUrlMuestraMultimedia('http://www.youtube.com/watch?v=aqz-KE-bpKQ').valida, false);
+    assert.equal(validarUrlMuestraMultimedia('https://wa.me/584121234567').valida, false);
+    assert.equal(validarUrlMuestraMultimedia('https://paypal.me/profesor').valida, false);
+    assert.equal(validarUrlMuestraMultimedia('https://t.me/canal_privado').valida, false);
+
+    // Sanitizador descarta muestras maliciosas o duplicadas
+    const sanitizadas = sanitizarMuestrasMultimedia([
+      { titulo: 'Concierto Oboe', tipo: 'video', url: 'https://youtu.be/aqz-KE-bpKQ' },
+      { titulo: 'Duplicado', tipo: 'video', url: 'https://youtu.be/aqz-KE-bpKQ' },
+      { titulo: 'Malicioso', tipo: 'video', url: 'javascript:alert(1)' },
+    ]);
+    assert.equal(sanitizadas.length, 1);
+    assert.equal(sanitizadas[0].plataforma, 'youtube');
+  });
+
+  it('CI-012: validarMuroPublicoArtista exige biografía >= 20 chars, cátedras y máximo 6 muestras únicas', () => {
+    const bioCorta = validarMuroPublicoArtista({
+      bio: 'Muy corta',
+      trayectoria: '',
+      areasCertificadas: ['Oboe Sinfónico'],
+      muestrasMultimedia: [],
+    });
+    assert.equal(bioCorta.esValido, false);
+    assert.ok(bioCorta.errores.bio);
+
+    const sinAreas = validarMuroPublicoArtista({
+      bio: 'Especialista en pedagogía sinfónica 100 % online con amplia experiencia.',
+      trayectoria: '',
+      areasCertificadas: [],
+      muestrasMultimedia: [],
+    });
+    assert.equal(sinAreas.esValido, false);
+
+    const sieteMuestras = Array.from({ length: 7 }, (_, i) => ({
+      titulo: `Muestra ${i + 1}`,
+      tipo: 'video' as const,
+      url: `https://vimeo.com/1000000${i}`,
+    }));
+    const exceso = validarMuroPublicoArtista({
+      bio: 'Especialista en pedagogía sinfónica 100 % online con amplia experiencia.',
+      trayectoria: 'Solista invitado.',
+      areasCertificadas: ['Oboe Sinfónico'],
+      muestrasMultimedia: sieteMuestras,
+    });
+    assert.equal(exceso.esValido, false);
+    assert.match(exceso.errores.muestrasMultimedia, /hasta 6/);
+
+    const mOk = validarMuestraMultimedia({
+      titulo: 'Recital de Fagot en vivo',
+      tipo: 'audio',
+      url: 'https://soundcloud.com/fundaoboe/recital-fagot',
+    });
+    assert.equal(mOk.esValida, true);
+  });
+
+  it('E2E-004: Docente verificado guarda su Muro Público del Artista y queda visible en el directorio público y detalle', async () => {
+    const docente = await registrarUsuarioUnificado({
+      nombreCompleto: 'Mtro. Carlos Rivera',
+      cedula: 'V-14555666',
+      telefono: '+58 414-5556677',
+      email: 'carlos.muro@example.org',
+      password: 'Password2026!',
+      rol: 'docente',
+      areaDocente: 'Guitarra Clásica',
+    });
+    await aprobarUsuario(docente.id);
+
+    const { perfil } = await guardarMuroPublicoArtista({
+      userId: docente.id,
+      nombrePublico: docente.nombre_completo,
+      bio: 'Concertista de Guitarra Clásica y pedagogo en modalidad 100 % online para estudiantes de todos los niveles.',
+      trayectoria: 'Egresado del Conservatorio Simón Bolívar; 15 años en festivales internacionales.',
+      areaPrincipal: 'Guitarra Clásica',
+      areasCertificadas: ['Guitarra Clásica', 'Cuatro Venezolano'],
+      muestrasMultimedia: [
+        {
+          id: 'm-yt-1',
+          titulo: 'Vals Venezolano No. 3 — Antonio Lauro',
+          tipo: 'video',
+          url: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ',
+          plataforma: 'youtube',
+          descripcion: 'Interpretación en sala de cámara.',
+        },
+        {
+          id: 'm-sc-2',
+          titulo: 'Estudio de arpegios en Cuatro Venezolano',
+          tipo: 'audio',
+          url: 'https://soundcloud.com/fundaoboe/arpegios-cuatro',
+          plataforma: 'soundcloud',
+        },
+      ],
+    });
+
+    assert.equal(perfil.nombre, 'Mtro. Carlos Rivera');
+    assert.equal(perfil.muestrasMultimedia.length, 2);
+    assert.match(perfil.trayectoria, /Conservatorio Simón Bolívar/);
+
+    const propio = await obtenerPerfilDocentePropio(docente.id);
+    assert.ok(propio);
+    assert.equal(propio.muestrasMultimedia.length, 2);
+
+    const directorio = await obtenerCatalogoDocentes({ area: 'Guitarra Clásica' });
+    const encontrado = directorio.find((d) => d.profesor_id === docente.id);
+    assert.ok(encontrado);
+    assert.equal(encontrado.muestrasMultimedia.length, 2);
+    assert.equal(encontrado.muestrasMultimedia[0].plataforma, 'youtube');
   });
 });
 

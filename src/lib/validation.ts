@@ -12,6 +12,205 @@ export const REGEX_UUID =
 export const REGEX_SAFE_ID = /^[a-zA-Z0-9_-]{3,64}$/;
 export const MIN_PASSWORD_LENGTH = 8;
 export const MAX_CHAT_MESSAGE_LENGTH = 2000;
+export const MAX_BIO_LENGTH = 800;
+export const MAX_TRAYECTORIA_LENGTH = 1200;
+export const MAX_MUESTRAS_MULTIMEDIA = 6;
+
+export type PlataformaMultimediaPermitida =
+  | 'youtube'
+  | 'vimeo'
+  | 'soundcloud'
+  | 'spotify'
+  | 'google_drive';
+
+const DOMINIOS_POR_PLATAFORMA: Record<PlataformaMultimediaPermitida, readonly string[]> = {
+  youtube: ['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be', 'music.youtube.com'],
+  vimeo: ['vimeo.com', 'www.vimeo.com', 'player.vimeo.com'],
+  soundcloud: ['soundcloud.com', 'www.soundcloud.com', 'm.soundcloud.com'],
+  spotify: ['open.spotify.com'],
+  google_drive: ['drive.google.com'],
+};
+
+/**
+ * Extrae el identificador de un video de YouTube si la URL corresponde a YouTube.
+ */
+export function extraerYoutubeVideoId(urlRaw: string): string | null {
+  try {
+    const parsed = new URL(urlRaw.trim());
+    const host = parsed.hostname.toLowerCase();
+    if (host === 'youtu.be') {
+      const id = parsed.pathname.replace(/^\/+/, '').split('/')[0];
+      return /^[a-zA-Z0-9_-]{11}$/.test(id) ? id : null;
+    }
+    if (host.endsWith('youtube.com')) {
+      const v = parsed.searchParams.get('v');
+      if (v && /^[a-zA-Z0-9_-]{11}$/.test(v)) return v;
+      const match = parsed.pathname.match(/^\/(?:embed|shorts|live)\/([a-zA-Z0-9_-]{11})/);
+      if (match) return match[1];
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Valida que una URL de muestra artística sea estrictamente HTTPS y pertenezca a una
+ * plataforma audiovisual/musical permitida (YouTube, Vimeo, SoundCloud, Spotify o Google Drive).
+ * Bloquea protocolos inseguros (`javascript:`, `data:`, `http:`) y enlaces de contacto o pago externos.
+ */
+export function validarUrlMuestraMultimedia(urlRaw: string): {
+  valida: boolean;
+  plataforma?: PlataformaMultimediaPermitida;
+  urlNormalizada?: string;
+  youtubeId?: string | null;
+  error?: string;
+} {
+  const limpia = (urlRaw || '').trim();
+  if (!limpia) {
+    return { valida: false, error: 'Ingresa el enlace HTTPS de tu muestra de audio o video.' };
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(limpia);
+  } catch {
+    return {
+      valida: false,
+      error: 'El enlace no tiene un formato válido (debe iniciar con https://).',
+    };
+  }
+
+  if (parsed.protocol !== 'https:') {
+    return {
+      valida: false,
+      error: 'Por seguridad, solo se permiten enlaces HTTPS verificados.',
+    };
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  for (const [plataforma, dominios] of Object.entries(DOMINIOS_POR_PLATAFORMA) as [
+    PlataformaMultimediaPermitida,
+    readonly string[],
+  ][]) {
+    if (dominios.includes(host)) {
+      return {
+        valida: true,
+        plataforma,
+        urlNormalizada: parsed.toString(),
+        youtubeId: plataforma === 'youtube' ? extraerYoutubeVideoId(parsed.toString()) : null,
+      };
+    }
+  }
+
+  return {
+    valida: false,
+    error:
+      'Solo se permiten enlaces de YouTube, Vimeo, SoundCloud, Spotify o Google Drive (sin enlaces de contacto o pago externo).',
+  };
+}
+
+export interface MuestraMultimediaValidacionInput {
+  id?: string;
+  titulo: string;
+  tipo: 'video' | 'audio';
+  url: string;
+  descripcion?: string;
+}
+
+export function validarMuestraMultimedia(input: MuestraMultimediaValidacionInput): {
+  esValida: boolean;
+  error?: string;
+  muestraNormalizada?: {
+    id: string;
+    titulo: string;
+    tipo: 'video' | 'audio';
+    url: string;
+    plataforma: PlataformaMultimediaPermitida;
+    descripcion?: string;
+  };
+} {
+  const titulo = (input.titulo || '').trim();
+  if (titulo.length < 3 || titulo.length > 90) {
+    return {
+      esValida: false,
+      error: 'El título de la muestra debe tener entre 3 y 90 caracteres.',
+    };
+  }
+
+  const tipo: 'video' | 'audio' = input.tipo === 'audio' ? 'audio' : 'video';
+  const checkUrl = validarUrlMuestraMultimedia(input.url);
+  if (!checkUrl.valida || !checkUrl.plataforma || !checkUrl.urlNormalizada) {
+    return { esValida: false, error: checkUrl.error };
+  }
+
+  const descripcion = (input.descripcion || '').trim().slice(0, 180);
+  return {
+    esValida: true,
+    muestraNormalizada: {
+      id: (input.id || `muestra-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`).trim(),
+      titulo,
+      tipo,
+      url: checkUrl.urlNormalizada,
+      plataforma: checkUrl.plataforma,
+      ...(descripcion ? { descripcion } : {}),
+    },
+  };
+}
+
+export function validarMuroPublicoArtista(input: {
+  bio: string;
+  trayectoria: string;
+  areasCertificadas: string[];
+  muestrasMultimedia: MuestraMultimediaValidacionInput[];
+}): {
+  esValido: boolean;
+  errores: Record<string, string>;
+} {
+  const errores: Record<string, string> = {};
+  const bio = (input.bio || '').trim();
+  const trayectoria = (input.trayectoria || '').trim();
+
+  if (bio.length < 20) {
+    errores.bio = 'Describe tu biografía y enfoque pedagógico en al menos 20 caracteres.';
+  } else if (bio.length > MAX_BIO_LENGTH) {
+    errores.bio = `La biografía no puede superar ${MAX_BIO_LENGTH} caracteres.`;
+  }
+
+  if (trayectoria.length > MAX_TRAYECTORIA_LENGTH) {
+    errores.trayectoria = `La trayectoria no puede superar ${MAX_TRAYECTORIA_LENGTH} caracteres.`;
+  }
+
+  if (!Array.isArray(input.areasCertificadas) || input.areasCertificadas.length === 0) {
+    errores.areasCertificadas = 'Selecciona al menos una cátedra oficial.';
+  }
+
+  if (!Array.isArray(input.muestrasMultimedia)) {
+    errores.muestrasMultimedia = 'La lista de muestras multimedia es inválida.';
+  } else if (input.muestrasMultimedia.length > MAX_MUESTRAS_MULTIMEDIA) {
+    errores.muestrasMultimedia = `Puedes publicar hasta ${MAX_MUESTRAS_MULTIMEDIA} muestras de audio o video.`;
+  } else {
+    const urlsVistas = new Set<string>();
+    for (const m of input.muestrasMultimedia) {
+      const v = validarMuestraMultimedia(m);
+      if (!v.esValida || !v.muestraNormalizada) {
+        errores.muestrasMultimedia = v.error || 'Una de las muestras multimedia es inválida.';
+        break;
+      }
+      const key = v.muestraNormalizada.url.toLowerCase();
+      if (urlsVistas.has(key)) {
+        errores.muestrasMultimedia = 'Hay enlaces multimedia duplicados en tu muro.';
+        break;
+      }
+      urlsVistas.add(key);
+    }
+  }
+
+  return {
+    esValido: Object.keys(errores).length === 0,
+    errores,
+  };
+}
 
 export interface FormValidationInput {
   modoAuth: 'login' | 'registro';
