@@ -21,6 +21,8 @@ class SupabaseTestDatabase {
     perfiles_profesores: [],
     conversaciones: [],
     mensajes: [],
+    resenas_profesores: [],
+    movimientos_escrow: [],
   };
   public realtimeListeners = new Map<string, Set<(payload: { new: Record<string, unknown> }) => void>>();
   public forceAuthError: string | null = null;
@@ -36,7 +38,7 @@ class SupabaseTestDatabase {
         {
           id: 'prof-verificado-01',
           user_id: '99999999-9999-9999-9999-999999999999',
-          bio: 'Solista principal y formador titular FundaOboeHJK.',
+          bio: 'Solista principal y formador titular Fundaoboe.',
           instrumentos: ['Oboe Sinfónico', 'Lenguaje Musical'],
           modalidades: ['presencial_caracas', 'online_en_vivo', 'hibrido'],
           verificado_fundaoboe: true,
@@ -63,6 +65,8 @@ class SupabaseTestDatabase {
       ],
       conversaciones: [],
       mensajes: [],
+      resenas_profesores: [],
+      movimientos_escrow: [],
     };
   }
 }
@@ -72,8 +76,9 @@ testDb.reset();
 
 class QueryBuilder {
   private table: string;
-  private op: 'select' | 'insert' | 'upsert' | 'update' = 'select';
+  private op: 'select' | 'insert' | 'upsert' | 'update' | 'delete' = 'select';
   private payload: unknown = null;
+  private onConflictCols: string[] = ['id'];
   private filters: ((row: Record<string, unknown>) => boolean)[] = [];
   private orderField: string | null = null;
   private orderAsc = true;
@@ -94,15 +99,23 @@ class QueryBuilder {
     return this;
   }
 
-  upsert(rows: Record<string, unknown>[], _opts?: { onConflict?: string }) {
+  upsert(rows: Record<string, unknown>[], opts?: { onConflict?: string }) {
     this.op = 'upsert';
     this.payload = rows;
+    if (opts?.onConflict) {
+      this.onConflictCols = opts.onConflict.split(',').map((c) => c.trim()).filter(Boolean);
+    }
     return this;
   }
 
   update(values: Record<string, unknown>) {
     this.op = 'update';
     this.payload = values;
+    return this;
+  }
+
+  delete() {
+    this.op = 'delete';
     return this;
   }
 
@@ -196,18 +209,42 @@ class QueryBuilder {
       const rows = this.payload as Record<string, unknown>[];
       const result: Record<string, unknown>[] = [];
       for (const r of rows) {
-        const idx = list.findIndex((item) => item.id === r.id);
+        const idx = list.findIndex((item) =>
+          this.onConflictCols.every(
+            (col) => item[col] !== undefined && item[col] === r[col]
+          )
+        );
         const now = new Date().toISOString();
         if (idx >= 0) {
-          list[idx] = { ...list[idx], ...r };
+          list[idx] = { ...list[idx], ...r, updated_at: now };
           result.push(list[idx]);
         } else {
-          const created = { created_at: now, ...r };
+          const created = {
+            id:
+              (r.id as string) ||
+              `${this.table}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`,
+            created_at: now,
+            ...r,
+          };
           list.push(created);
           result.push(created);
         }
       }
       return { data: result, error: null };
+    }
+
+    if (this.op === 'delete') {
+      const remaining: Record<string, unknown>[] = [];
+      const removed: Record<string, unknown>[] = [];
+      for (const row of list) {
+        if (this.filters.every((fn) => fn(row))) {
+          removed.push(row);
+        } else {
+          remaining.push(row);
+        }
+      }
+      testDb.tables[this.table] = remaining;
+      return { data: removed, error: null };
     }
 
     if (this.op === 'update') {

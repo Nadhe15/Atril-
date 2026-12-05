@@ -126,6 +126,33 @@ export interface MensajeRow {
   created_at: string;
 }
 
+export interface ResenaProfesorRow {
+  id: string;
+  profesor_id: string;
+  alumno_id: string;
+  nombre_alumno: string;
+  area_catedra: string;
+  calificacion: number;
+  comentario: string;
+  created_at: string;
+}
+
+export interface ResumenValoracionDocente {
+  profesor_id: string;
+  promedio: number;
+  totalResenas: number;
+  distribucion: Record<1 | 2 | 3 | 4 | 5, number>;
+}
+
+export interface CrearResenaInput {
+  profesorId: string;
+  alumnoId: string;
+  nombreAlumno: string;
+  areaCatedra: string;
+  calificacion: number;
+  comentario: string;
+}
+
 export interface BloqueHorarioDisponible {
   id: string;
   etiqueta: string;

@@ -10,6 +10,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   ActivityIndicator,
+  ScrollView,
 } from 'react-native';
 import THEME from '../constants/theme';
 import { PerfilUsuarioAtril } from '../services/authService';
@@ -18,6 +19,10 @@ import {
   obtenerMensajes,
   suscribirMensajesConversacion,
 } from '../services/chatService';
+import {
+  crearOActualizarResena,
+  listarResenasDocente,
+} from '../services/reviewService';
 import { ConversacionRow, MensajeRow } from '../types/atril.types';
 
 export interface ChatRoomScreenProps {
@@ -25,6 +30,14 @@ export interface ChatRoomScreenProps {
   usuarioActual: PerfilUsuarioAtril;
   onBack: () => void;
 }
+
+const ETIQUETA_ESTRELLAS: Record<number, string> = {
+  1: '1 estrella — Muy deficiente',
+  2: '2 estrellas — Mejorable',
+  3: '3 estrellas — Buena clase',
+  4: '4 estrellas — Muy buena clase',
+  5: '5 estrellas — Excelente clase',
+};
 
 function formatearHora(isoString: string): string {
   try {
@@ -45,12 +58,21 @@ export default function ChatRoomScreen({
   const [cargando, setCargando] = useState<boolean>(true);
   const [enviando, setEnviando] = useState<boolean>(false);
 
+  // Estado para calificación y reseña post-clase (solo estudiantes verificados)
+  const [mostrarCalificar, setMostrarCalificar] = useState<boolean>(false);
+  const [estrellas, setEstrellas] = useState<number>(5);
+  const [comentarioResena, setComentarioResena] = useState<string>('');
+  const [enviandoResena, setEnviandoResena] = useState<boolean>(false);
+  const [errorResena, setErrorResena] = useState<string | null>(null);
+  const [exitoResena, setExitoResena] = useState<string | null>(null);
+  const [yaCalifico, setYaCalifico] = useState<boolean>(false);
+
   const esDocente =
     usuarioActual.rol_v5 === 'docente' || usuarioActual.rol === 'docente';
 
   const nombreContraparte = esDocente
     ? conversacion.nombre_alumno || 'Estudiante Verificado'
-    : conversacion.nombre_profesor || 'Profesor FundaOboeHJK';
+    : conversacion.nombre_profesor || 'Profesor Fundaoboe';
 
   const cargarHistorial = useCallback(async () => {
     setCargando(true);
@@ -82,6 +104,32 @@ export default function ChatRoomScreen({
     };
   }, [conversacion.id, cargarHistorial]);
 
+  // Si es estudiante, verificar si ya había dejado una reseña previa a este profesor
+  useEffect(() => {
+    if (esDocente) return;
+    let activo = true;
+    (async () => {
+      try {
+        const resenasDocente = await listarResenasDocente(
+          conversacion.profesor_id
+        );
+        const mia = resenasDocente.find(
+          (r) => r.alumno_id === usuarioActual.id
+        );
+        if (activo && mia) {
+          setYaCalifico(true);
+          setEstrellas(mia.calificacion);
+          setComentarioResena(mia.comentario);
+        }
+      } catch {
+        // Ignorar errores de precarga
+      }
+    })();
+    return () => {
+      activo = false;
+    };
+  }, [esDocente, conversacion.profesor_id, usuarioActual.id]);
+
   const handleEnviar = async () => {
     if (!textoInput.trim() || enviando) return;
     const contenido = textoInput.trim();
@@ -103,6 +151,37 @@ export default function ChatRoomScreen({
       });
     } finally {
       setEnviando(false);
+    }
+  };
+
+  const handlePublicarResena = async () => {
+    setErrorResena(null);
+    setExitoResena(null);
+    setEnviandoResena(true);
+
+    try {
+      await crearOActualizarResena({
+        profesorId: conversacion.profesor_id,
+        alumnoId: usuarioActual.id,
+        nombreAlumno: usuarioActual.nombre_completo,
+        areaCatedra: conversacion.area_interes || 'Cátedra Musical',
+        calificacion: estrellas,
+        comentario: comentarioResena,
+      });
+
+      setYaCalifico(true);
+      setMostrarCalificar(false);
+      setExitoResena(
+        '✓ ¡Gracias! Tu calificación y comentario ya quedaron visibles en el perfil del profesor.'
+      );
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'No se pudo guardar tu calificación en este momento.';
+      setErrorResena(msg);
+    } finally {
+      setEnviandoResena(false);
     }
   };
 
@@ -167,10 +246,126 @@ export default function ChatRoomScreen({
             {nombreContraparte}
           </Text>
           <Text style={styles.areaSubtitle} numberOfLines={1}>
-            🎼 {conversacion.area_interes || 'Cátedra Musical FundaOboeHJK'}
+            🎼 {conversacion.area_interes || 'Cátedra Musical Fundaoboe'}
           </Text>
         </View>
+
+        {/* Botón Post-Clase para Estudiantes Verificados */}
+        {!esDocente && (
+          <TouchableOpacity
+            style={styles.rateClassBtn}
+            activeOpacity={0.85}
+            accessibilityRole="button"
+            accessibilityLabel="Calificar clase de 1 a 5 estrellas y dejar un comentario"
+            onPress={() => {
+              setErrorResena(null);
+              setExitoResena(null);
+              setMostrarCalificar((prev) => !prev);
+            }}
+          >
+            <Text style={styles.rateClassBtnText}>
+              {mostrarCalificar
+                ? '✕ Cerrar'
+                : yaCalifico
+                ? '★ Editar Reseña'
+                : '⭐ Calificar Clase'}
+            </Text>
+          </TouchableOpacity>
+        )}
       </View>
+
+      {exitoResena && (
+        <View
+          style={styles.reviewSuccessBanner}
+          accessible
+          accessibilityRole="alert"
+        >
+          <Text style={styles.reviewSuccessText}>{exitoResena}</Text>
+        </View>
+      )}
+
+      {/* Panel de Calificación Post-Clase (1 a 5 estrellas + comentario) */}
+      {!esDocente && mostrarCalificar && (
+        <ScrollView
+          style={styles.reviewPanelScroll}
+          contentContainerStyle={styles.reviewPanel}
+          keyboardShouldPersistTaps="handled"
+        >
+          <Text style={styles.reviewPanelTitle}>
+            ⭐ Finalizar y Calificar Clase con {nombreContraparte}
+          </Text>
+          <Text style={styles.reviewPanelSub}>
+            Tu calificación (1 a 5 estrellas) y comentario quedarán visibles en el perfil público del profesor.
+          </Text>
+
+          <View style={styles.starsRow}>
+            {[1, 2, 3, 4, 5].map((valor) => {
+              const activo = valor <= estrellas;
+              return (
+                <TouchableOpacity
+                  key={valor}
+                  style={[styles.starBtn, activo && styles.starBtnActive]}
+                  activeOpacity={0.8}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Calificar con ${valor} ${
+                    valor === 1 ? 'estrella' : 'estrellas'
+                  }`}
+                  onPress={() => setEstrellas(valor)}
+                >
+                  <Text
+                    style={[
+                      styles.starBtnText,
+                      activo && styles.starBtnTextActive,
+                    ]}
+                  >
+                    ★
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+          <Text style={styles.starMeaningText}>
+            {ETIQUETA_ESTRELLAS[estrellas]}
+          </Text>
+
+          <TextInput
+            style={styles.reviewCommentInput}
+            placeholder="Cuéntanos cómo fue tu clase (mínimo 5 caracteres)..."
+            placeholderTextColor={THEME.borderSoft}
+            value={comentarioResena}
+            onChangeText={setComentarioResena}
+            multiline
+            maxLength={500}
+            accessibilityLabel="Comentario sobre la clase"
+          />
+
+          {errorResena && (
+            <View style={styles.reviewErrorBanner}>
+              <Text style={styles.reviewErrorText}>⚠ {errorResena}</Text>
+            </View>
+          )}
+
+          <TouchableOpacity
+            disabled={enviandoResena}
+            style={[
+              styles.publishReviewBtn,
+              enviandoResena && styles.publishReviewBtnDisabled,
+            ]}
+            activeOpacity={0.85}
+            onPress={handlePublicarResena}
+          >
+            {enviandoResena ? (
+              <ActivityIndicator size="small" color={THEME.navy} />
+            ) : (
+              <Text style={styles.publishReviewBtnText}>
+                {yaCalifico
+                  ? '✓ Actualizar Reseña en Perfil del Profesor'
+                  : '★ Publicar Calificación y Comentario'}
+              </Text>
+            )}
+          </TouchableOpacity>
+        </ScrollView>
+      )}
 
       {/* Lista de Mensajes con FlatList */}
       <View style={styles.messagesContainer}>
@@ -236,8 +431,9 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.navy,
     borderRadius: 14,
     padding: 14,
-    marginBottom: 12,
-    gap: 12,
+    marginBottom: 10,
+    gap: 10,
+    flexWrap: 'wrap',
   },
   backBtn: {
     backgroundColor: THEME.primaryHover,
@@ -254,7 +450,7 @@ const styles = StyleSheet.create({
   },
   counterpartTitle: {
     color: THEME.surface,
-    fontSize: 16,
+    fontSize: 15.5,
     fontWeight: '900',
   },
   areaSubtitle: {
@@ -262,14 +458,138 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '800',
   },
+  rateClassBtn: {
+    backgroundColor: THEME.gold,
+    borderRadius: 8,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+  },
+  rateClassBtnText: {
+    color: THEME.navy,
+    fontSize: 11.5,
+    fontWeight: '900',
+  },
+  reviewSuccessBanner: {
+    backgroundColor: THEME.successTint,
+    borderWidth: 1.5,
+    borderColor: THEME.success,
+    borderRadius: 10,
+    padding: 10,
+    marginBottom: 10,
+  },
+  reviewSuccessText: {
+    color: THEME.successText,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  reviewPanelScroll: {
+    maxHeight: 300,
+    marginBottom: 10,
+  },
+  reviewPanel: {
+    backgroundColor: THEME.surface,
+    borderWidth: 1.5,
+    borderColor: THEME.primary,
+    borderRadius: 14,
+    padding: 14,
+  },
+  reviewPanelTitle: {
+    color: THEME.textTitle,
+    fontSize: 14,
+    fontWeight: '900',
+    marginBottom: 4,
+  },
+  reviewPanelSub: {
+    color: THEME.textMuted,
+    fontSize: 12,
+    lineHeight: 17,
+    marginBottom: 10,
+  },
+  starsRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 8,
+    marginBottom: 6,
+  },
+  starBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 10,
+    backgroundColor: THEME.background,
+    borderWidth: 1.5,
+    borderColor: THEME.borderSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  starBtnActive: {
+    backgroundColor: THEME.navy,
+    borderColor: THEME.gold,
+  },
+  starBtnText: {
+    fontSize: 20,
+    color: THEME.borderSoft,
+  },
+  starBtnTextActive: {
+    color: THEME.gold,
+  },
+  starMeaningText: {
+    color: THEME.primary,
+    fontSize: 12,
+    fontWeight: '900',
+    textAlign: 'center',
+    marginBottom: 10,
+  },
+  reviewCommentInput: {
+    backgroundColor: THEME.background,
+    borderWidth: 1.5,
+    borderColor: THEME.borderUi,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    color: THEME.textTitle,
+    fontSize: 13,
+    minHeight: 70,
+    textAlignVertical: 'top',
+    marginBottom: 10,
+  },
+  reviewErrorBanner: {
+    backgroundColor: THEME.dangerTint,
+    borderWidth: 1,
+    borderColor: THEME.danger,
+    borderRadius: 8,
+    padding: 8,
+    marginBottom: 10,
+  },
+  reviewErrorText: {
+    color: THEME.dangerText,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  publishReviewBtn: {
+    backgroundColor: THEME.gold,
+    borderWidth: 1.5,
+    borderColor: THEME.navy,
+    borderRadius: 10,
+    paddingVertical: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  publishReviewBtnDisabled: {
+    opacity: 0.55,
+  },
+  publishReviewBtnText: {
+    color: THEME.navy,
+    fontSize: 13,
+    fontWeight: '900',
+  },
   messagesContainer: {
+    flex: 1,
     backgroundColor: THEME.surface,
     borderRadius: 16,
     borderWidth: 1.5,
     borderColor: THEME.borderUi,
     padding: 14,
-    minHeight: 340,
-    maxHeight: 460,
+    minHeight: 240,
     marginBottom: 12,
   },
   flatListContent: {

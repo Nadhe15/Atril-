@@ -34,6 +34,14 @@ import {
   enviarMensaje,
   suscribirMensajesConversacion,
 } from '../src/services/chatService';
+import {
+  validarEntradaResena,
+  calcularResumenValoracion,
+  crearOActualizarResena,
+  listarResenasDocente,
+  obtenerResumenValoracionesMultiples,
+  resetCacheResenasLocal,
+} from '../src/services/reviewService';
 import { testDb } from './supabase-test-db';
 
 /**
@@ -717,3 +725,198 @@ describe('3. PRUEBAS END-TO-END DE FLUJOS CRÍTICOS DEL MVP v5.0 (E2E-001 y E2E-
     assert.equal(mensajesFinales[1].remitente_id, detalleDocente.profesor_id);
   });
 });
+
+describe('5. RESEÑAS Y VALORACIONES POST-ACTIVIDAD — US-06 (CU-017, CI-011 y E2E-003)', () => {
+  beforeEach(() => {
+    testDb.reset();
+    resetCacheResenasLocal();
+  });
+
+  afterEach(() => {
+    testDb.reset();
+    resetCacheResenasLocal();
+  });
+
+  it('CU-017: validarEntradaResena y calcularResumenValoracion exigen 1..5 estrellas, comentario válido y calculan promedio exacto', () => {
+    assert.equal(
+      validarEntradaResena({
+        profesorId: 'prof-1',
+        alumnoId: 'prof-1',
+        nombreAlumno: 'Auto',
+        areaCatedra: 'Oboe Sinfónico',
+        calificacion: 5,
+        comentario: 'Intento de autocalificación.',
+      }).esValido,
+      false
+    );
+
+    assert.equal(
+      validarEntradaResena({
+        profesorId: 'prof-1',
+        alumnoId: 'alum-1',
+        nombreAlumno: 'Estudiante',
+        areaCatedra: 'Oboe Sinfónico',
+        calificacion: 6,
+        comentario: 'Calificación fuera de rango.',
+      }).esValido,
+      false
+    );
+
+    assert.equal(
+      validarEntradaResena({
+        profesorId: 'prof-1',
+        alumnoId: 'alum-1',
+        nombreAlumno: 'Estudiante',
+        areaCatedra: 'Oboe Sinfónico',
+        calificacion: 0,
+        comentario: 'Cero estrellas no es válido.',
+      }).esValido,
+      false
+    );
+
+    assert.equal(
+      validarEntradaResena({
+        profesorId: 'prof-1',
+        alumnoId: 'alum-1',
+        nombreAlumno: 'Estudiante',
+        areaCatedra: 'Oboe Sinfónico',
+        calificacion: 4,
+        comentario: 'OK',
+      }).esValido,
+      false
+    );
+
+    const resumen = calcularResumenValoracion('prof-1', [
+      {
+        id: 'r1',
+        profesor_id: 'prof-1',
+        alumno_id: 'a1',
+        nombre_alumno: 'Ana',
+        area_catedra: 'Oboe Sinfónico',
+        calificacion: 5,
+        comentario: 'Excelente clase de respiración.',
+        created_at: '2026-12-04T10:00:00Z',
+      },
+      {
+        id: 'r2',
+        profesor_id: 'prof-1',
+        alumno_id: 'a2',
+        nombre_alumno: 'Luis',
+        area_catedra: 'Oboe Sinfónico',
+        calificacion: 4,
+        comentario: 'Muy clara la explicación.',
+        created_at: '2026-12-04T11:00:00Z',
+      },
+    ]);
+
+    assert.equal(resumen.totalResenas, 2);
+    assert.equal(resumen.promedio, 4.5);
+    assert.equal(resumen.distribucion[5], 1);
+    assert.equal(resumen.distribucion[4], 1);
+    assert.equal(resumen.distribucion[1], 0);
+  });
+
+  it('CI-011: crearOActualizarResena persiste en resenas_profesores, evita duplicados por alumno y actualiza el resumen docente', async () => {
+    const profId = '99999999-9999-9999-9999-999999999999';
+
+    await assert.rejects(
+      () =>
+        crearOActualizarResena({
+          profesorId: profId,
+          alumnoId: 'alum-rev-1',
+          nombreAlumno: 'María López',
+          areaCatedra: 'Oboe Sinfónico',
+          calificacion: 5,
+          comentario: '   ',
+        }),
+      /al menos 5 caracteres/
+    );
+
+    const primera = await crearOActualizarResena({
+      profesorId: profId,
+      alumnoId: 'alum-rev-1',
+      nombreAlumno: 'María López',
+      areaCatedra: 'Oboe Sinfónico',
+      calificacion: 4,
+      comentario: 'Muy buena clase introductoria de embocadura.',
+    });
+    assert.equal(primera.calificacion, 4);
+
+    // Actualizar reseña del mismo alumno no duplica el registro
+    const actualizada = await crearOActualizarResena({
+      profesorId: profId,
+      alumnoId: 'alum-rev-1',
+      nombreAlumno: 'María López',
+      areaCatedra: 'Oboe Sinfónico',
+      calificacion: 5,
+      comentario: 'Excelente seguimiento y ejercicios muy claros.',
+    });
+    assert.equal(actualizada.calificacion, 5);
+
+    await crearOActualizarResena({
+      profesorId: profId,
+      alumnoId: 'alum-rev-2',
+      nombreAlumno: 'Carlos Pérez',
+      areaCatedra: 'Lenguaje Musical',
+      calificacion: 4,
+      comentario: 'Excelente pedagogía y dominio del tema.',
+    });
+
+    const visibles = await listarResenasDocente(profId);
+    assert.equal(visibles.length, 2);
+    assert.ok(visibles.some((r) => r.alumno_id === 'alum-rev-1' && r.calificacion === 5));
+    assert.ok(visibles.some((r) => r.alumno_id === 'alum-rev-2' && r.calificacion === 4));
+
+    const mapaResumen = await obtenerResumenValoracionesMultiples([profId]);
+    assert.equal(mapaResumen[profId].totalResenas, 2);
+    assert.equal(mapaResumen[profId].promedio, 4.5);
+  });
+
+  it('E2E-003: Flujo US-06 — Estudiante verificado coordina clase en chat -> Califica 1..5 estrellas y comenta -> Reseña visible en perfil docente', async () => {
+    const estudiante = await registrarUsuarioUnificado({
+      nombreCompleto: 'Nadheska Estudiante E2E',
+      cedula: 'V-28000333',
+      telefono: '+58 412-5553333',
+      email: 'nadheska.review.e2e@example.org',
+      password: 'AtrilTest2026!',
+      rol: 'estudiante',
+      esMenor: false,
+    });
+    await aprobarUsuario(estudiante.id);
+
+    const docentes = await obtenerCatalogoDocentes({ area: 'Oboe Sinfónico' });
+    const docente = docentes[0];
+
+    const conv = await obtenerOCrearConversacion(
+      estudiante.id,
+      docente.profesor_id,
+      docente.areaPrincipal,
+      { nombreAlumno: estudiante.nombre_completo, nombreProfesor: docente.nombre }
+    );
+
+    await enviarMensaje(
+      conv.id,
+      estudiante.id,
+      'Gracias por la clase de hoy, maestro.',
+      estudiante.nombre_completo
+    );
+
+    // Al terminar la clase, el estudiante deja 5 estrellas y comentario
+    await crearOActualizarResena({
+      profesorId: docente.profesor_id,
+      alumnoId: estudiante.id,
+      nombreAlumno: estudiante.nombre_completo,
+      areaCatedra: conv.area_interes || docente.areaPrincipal,
+      calificacion: 5,
+      comentario: 'Clase extraordinaria, aprendí técnica de respiración y afinación.',
+    });
+
+    // Verificar que la reseña queda visible en el perfil del profesor
+    const resenasPerfil = await listarResenasDocente(docente.profesor_id);
+    assert.equal(resenasPerfil.length, 1);
+    assert.equal(resenasPerfil[0].nombre_alumno, 'Nadheska Estudiante E2E');
+    assert.equal(resenasPerfil[0].calificacion, 5);
+    assert.match(resenasPerfil[0].comentario, /respiración y afinación/);
+  });
+});
+

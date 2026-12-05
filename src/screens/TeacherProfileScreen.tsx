@@ -7,9 +7,13 @@ import {
   TouchableOpacity,
 } from 'react-native';
 import THEME from '../constants/theme';
+import TeacherReviewsSection from '../components/TeacherReviewsSection';
 import { PerfilUsuarioAtril } from '../services/authService';
 import { obtenerDocentePorId } from '../services/teacherCatalogService';
-import { DocenteCatalogoItem } from '../types/atril.types';
+import {
+  DocenteCatalogoItem,
+  ResumenValoracionDocente,
+} from '../types/atril.types';
 
 export interface TeacherProfileScreenProps {
   usuario: PerfilUsuarioAtril;
@@ -25,6 +29,8 @@ export default function TeacherProfileScreen({
   const [fichaCatalogo, setFichaCatalogo] = useState<DocenteCatalogoItem | null>(
     null
   );
+  const [resumenValoracion, setResumenValoracion] =
+    useState<ResumenValoracionDocente | null>(null);
 
   useEffect(() => {
     let montado = true;
@@ -73,6 +79,14 @@ export default function TeacherProfileScreen({
               ✓ PROFESOR VERIFICADO • FUNDAOBOE
             </Text>
           </View>
+          {resumenValoracion && resumenValoracion.totalResenas > 0 && (
+            <View style={styles.profileRatingPill}>
+              <Text style={styles.profileRatingPillText}>
+                ★ {resumenValoracion.promedio.toFixed(1)} (
+                {resumenValoracion.totalResenas})
+              </Text>
+            </View>
+          )}
         </View>
 
         <Text style={styles.teacherName}>{usuario.nombre_completo}</Text>
@@ -102,6 +116,15 @@ export default function TeacherProfileScreen({
         <Text style={styles.sectionTitle}>Reseña Académica Publicada</Text>
         <Text style={styles.bioText}>{bioMostrar}</Text>
       </View>
+
+      {/* Reseñas y Valoraciones recibidas de estudiantes verificados */}
+      <TeacherReviewsSection
+        profesorId={usuario.id}
+        areasDisponibles={areasCertificadas}
+        areaPorDefecto={areaPrincipal}
+        allowSubmit={false}
+        onSummaryChange={setResumenValoracion}
+      />
 
       {/* Datos Institucionales Aprobados */}
       <View style={styles.card}>
@@ -185,6 +208,19 @@ const styles = StyleSheet.create({
     fontSize: 10.5,
     fontWeight: '900',
     letterSpacing: 0.4,
+  },
+  profileRatingPill: {
+    backgroundColor: THEME.primaryHover,
+    borderWidth: 1,
+    borderColor: THEME.gold,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  profileRatingPillText: {
+    color: THEME.gold,
+    fontSize: 10.5,
+    fontWeight: '900',
   },
   teacherName: {
     color: THEME.surface,

@@ -10,7 +10,11 @@ import {
 } from 'react-native';
 import THEME from '../constants/theme';
 import { obtenerCatalogoDocentes } from '../services/teacherCatalogService';
-import { DocenteCatalogoItem } from '../types/atril.types';
+import { obtenerResumenValoracionesMultiples } from '../services/reviewService';
+import {
+  DocenteCatalogoItem,
+  ResumenValoracionDocente,
+} from '../types/atril.types';
 
 export interface StudentTeachersScreenProps {
   nombreEstudiante?: string;
@@ -57,6 +61,9 @@ export default function StudentTeachersScreen({
   const [busqueda, setBusqueda] = useState<string>('');
   const [chipActivo, setChipActivo] = useState<string>('Todos');
   const [profesores, setProfesores] = useState<DocenteCatalogoItem[]>([]);
+  const [resumenes, setResumenes] = useState<
+    Record<string, ResumenValoracionDocente>
+  >({});
   const [cargando, setCargando] = useState<boolean>(true);
 
   const cargarProfesores = useCallback(async () => {
@@ -83,6 +90,15 @@ export default function StudentTeachersScreen({
           : resultado;
 
       setProfesores(filtradoFinal);
+
+      if (filtradoFinal.length > 0) {
+        const mapa = await obtenerResumenValoracionesMultiples(
+          filtradoFinal.map((p) => p.profesor_id)
+        );
+        setResumenes(mapa);
+      } else {
+        setResumenes({});
+      }
     } finally {
       setCargando(false);
     }
@@ -168,6 +184,7 @@ export default function StudentTeachersScreen({
         profesores.map((profesor) => {
           const iniciales = obtenerIniciales(profesor.nombre);
           const iconoArea = obtenerIconoArea(profesor.areaPrincipal);
+          const resumen = resumenes[profesor.profesor_id];
 
           return (
             <View key={profesor.id} style={styles.teacherCard}>
@@ -184,6 +201,13 @@ export default function StudentTeachersScreen({
                         ✓ VERIFICADO FUNDAOBOE
                       </Text>
                     </View>
+                    {resumen && resumen.totalResenas > 0 && (
+                      <View style={styles.ratingBadge}>
+                        <Text style={styles.ratingBadgeText}>
+                          ★ {resumen.promedio.toFixed(1)} ({resumen.totalResenas})
+                        </Text>
+                      </View>
+                    )}
                   </View>
 
                   {/* Área Principal Directa (sin etiqueta "Instrumento que toca") */}
@@ -383,6 +407,19 @@ const styles = StyleSheet.create({
   },
   verifiedBadgeText: {
     color: THEME.successText,
+    fontSize: 9.5,
+    fontWeight: '900',
+  },
+  ratingBadge: {
+    backgroundColor: THEME.navy,
+    borderWidth: 1,
+    borderColor: THEME.gold,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 5,
+  },
+  ratingBadgeText: {
+    color: THEME.gold,
     fontSize: 9.5,
     fontWeight: '900',
   },

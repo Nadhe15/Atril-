@@ -8,11 +8,13 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import THEME from '../constants/theme';
+import TeacherReviewsSection from '../components/TeacherReviewsSection';
 import { obtenerOCrearConversacion } from '../services/chatService';
 import {
   ConversacionRow,
   DocenteCatalogoItem,
   ModalidadClase,
+  ResumenValoracionDocente,
 } from '../types/atril.types';
 
 export interface TeacherDetailScreenProps {
@@ -24,7 +26,7 @@ export interface TeacherDetailScreenProps {
 }
 
 const ETIQUETA_MODALIDAD: Record<ModalidadClase, string> = {
-  presencial_caracas: 'Presencial Caracas (Sede FundaOboeHJK)',
+  presencial_caracas: 'Presencial Caracas (Sede Fundaoboe)',
   online_en_vivo: 'Aula Virtual en Vivo',
   hibrido: 'Híbrido (Presencial y Virtual)',
 };
@@ -53,6 +55,8 @@ export default function TeacherDetailScreen({
   );
   const [iniciandoChat, setIniciandoChat] = useState<boolean>(false);
   const [errorChat, setErrorChat] = useState<string | null>(null);
+  const [resumenValoracion, setResumenValoracion] =
+    useState<ResumenValoracionDocente | null>(null);
 
   const iniciales = obtenerIniciales(docente.nombre);
   const modalidadesTexto = docente.modalidades
@@ -101,10 +105,20 @@ export default function TeacherDetailScreen({
           </View>
 
           <View style={{ flex: 1 }}>
-            <View style={styles.verifiedBadge}>
-              <Text style={styles.verifiedBadgeText}>
-                ✓ ACREDITADO POR FUNDAOBOE
-              </Text>
+            <View style={styles.heroBadgesRow}>
+              <View style={styles.verifiedBadge}>
+                <Text style={styles.verifiedBadgeText}>
+                  ✓ ACREDITADO POR FUNDAOBOE
+                </Text>
+              </View>
+              {resumenValoracion && resumenValoracion.totalResenas > 0 && (
+                <View style={styles.heroRatingBadge}>
+                  <Text style={styles.heroRatingBadgeText}>
+                    ★ {resumenValoracion.promedio.toFixed(1)} (
+                    {resumenValoracion.totalResenas})
+                  </Text>
+                </View>
+              )}
             </View>
             <Text style={styles.teacherName}>{docente.nombre}</Text>
             <Text style={styles.primaryAreaText}>
@@ -208,6 +222,17 @@ export default function TeacherDetailScreen({
           )}
         </TouchableOpacity>
       </View>
+
+      {/* Reseñas y Valoraciones (1 a 5 estrellas + comentario) */}
+      <TeacherReviewsSection
+        profesorId={docente.profesor_id}
+        areasDisponibles={areasDisponibles}
+        areaPorDefecto={areaSeleccionada}
+        allowSubmit
+        alumnoId={alumnoId}
+        nombreAlumno={nombreAlumno}
+        onSummaryChange={setResumenValoracion}
+      />
     </View>
   );
 }
@@ -260,19 +285,38 @@ const styles = StyleSheet.create({
     fontSize: 19,
     fontWeight: '900',
   },
+  heroBadgesRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 6,
+  },
   verifiedBadge: {
     backgroundColor: THEME.gold,
     alignSelf: 'flex-start',
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 5,
-    marginBottom: 6,
   },
   verifiedBadgeText: {
     color: THEME.navy,
     fontSize: 10,
     fontWeight: '900',
     letterSpacing: 0.4,
+  },
+  heroRatingBadge: {
+    backgroundColor: THEME.primaryHover,
+    borderWidth: 1,
+    borderColor: THEME.gold,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 5,
+  },
+  heroRatingBadgeText: {
+    color: THEME.gold,
+    fontSize: 10,
+    fontWeight: '900',
   },
   teacherName: {
     color: THEME.surface,
