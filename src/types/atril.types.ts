@@ -1,4 +1,8 @@
 // src/types/atril.types.ts
+/**
+ * Tipos de dominio activos de ATRIL v5.0 (Fundaoboe — 100 % Online).
+ * Limpiado de tipos legados de billetera/escrow/abonos (CLN-01).
+ */
 
 export type EstadoVerificacion = 'pendiente' | 'verificado' | 'suspendido';
 
@@ -10,34 +14,12 @@ export type RolAtril =
   | 'representante'
   | RolV5;
 
-export type ModalidadImparticion = 'presencial_caracas' | 'online_en_vivo' | 'hibrido';
+export type ModalidadImparticion = 'online_en_vivo';
 export type ModalidadClase = ModalidadImparticion;
 
 export type NivelMusical = 'iniciacion' | 'intermedio' | 'avanzado' | 'audicion_sinfonica';
 
 export type TipoEstudiante = 'apoderado' | 'estudiante_adulto';
-
-export type EstadoSesionClase =
-  | 'programada'
-  | 'iniciada'
-  | 'declarada_docente'
-  | 'asistencia_validada'
-  | 'reprogramada_fuerza_mayor'
-  | 'incumplimiento_reportado'
-  | 'cancelada';
-
-export type EstadoCustodiaEscrow =
-  | 'bloqueado'
-  | 'liberado'
-  | 'reembolsado'
-  | 'en_disputa';
-
-export type TipoMovimientoEscrow =
-  | 'recarga'
-  | 'bloqueo'
-  | 'liberacion'
-  | 'comision'
-  | 'reembolso';
 
 export interface Usuario {
   id: string;
@@ -56,52 +38,35 @@ export interface Usuario {
   created_at?: string;
 }
 
-export interface SubperfilAlumno {
-  id: string;
-  tutor_id: string;
-  nombre_menor: string;
-  edad_anos: number;
-  instrumento: string;
-  nivel: NivelMusical;
-  foto_privada_url: string | null;
-  created_at?: string;
-}
-
 export interface PerfilProfesor {
   id: string;
   user_id: string;
+  nombre_publico?: string | null;
   bio: string;
   area_principal?: string;
   areas_certificadas?: string[];
   instrumentos: string[];
   modalidades: ModalidadImparticion[];
-  tarifa_usd?: number;
   verificado_fundaoboe: boolean;
   nivel_docente?: string;
   created_at?: string;
 }
 
 /**
- * Vista académica de un docente en el catálogo v5.0 (enfocada en áreas/cátedras
- * certificadas por FundaOboeHJK, sin exposición de datos privados ni tarifas/abonos).
+ * Vista académica pública de un docente en el directorio v5.0 (100 % online,
+ * sin exposición de datos privados ni campos comerciales).
  */
 export interface DocenteCatalogoItem {
   id: string;
   profesor_id: string;
   nombre: string;
   bio: string;
-  /** Área o cátedra principal que imparte el maestro (ej. "Oboe Sinfónico", "Cuatro Venezolano") */
   areaPrincipal: string;
-  /** Lista de áreas y cátedras certificadas por FundaOboeHJK */
   areasCertificadas: string[];
-  /** Alias mantenido por compatibilidad pasiva con componentes v3 */
   instrumentos: string[];
   modalidades: ModalidadClase[];
-  /** Mantenido en modo pasivo (0 por defecto en v5.0) para compatibilidad de tipos */
-  tarifa_usd: number;
   nivel_docente: string;
   verificado_fundaoboe: boolean;
-  sedeReferencia?: string;
 }
 
 export interface ConversacionRow {
@@ -148,148 +113,16 @@ export interface CrearResenaInput {
   profesorId: string;
   alumnoId: string;
   nombreAlumno: string;
+  esMenorAlumno?: boolean;
   areaCatedra: string;
   calificacion: number;
   comentario: string;
 }
 
-export interface BloqueHorarioDisponible {
-  id: string;
-  etiqueta: string;
-  fechaHoraIso: string;
-  modalidadSugerida: 'presencial_caracas' | 'online_en_vivo';
-}
-
-export type TipoContratacionClase = 'CLASE_SUELTA_1' | 'ABONO_6_CLASES' | 'ABONO_8_CLASES';
-
-export interface OpcionContratacionDocente {
-  id: TipoContratacionClase;
-  titulo: string;
-  subtitulo: string;
-  cantidadClases: 1 | 6 | 8;
-  porcentajeDescuento: 0 | 10 | 12;
-  montoTotalUsd: number;
-  equivalentePorClaseUsd: number;
-  ahorroUsd: number;
-  comisionPlataformaUsd: number;
-  honorarioNetoDocenteUsd: number;
-}
-
-export interface FichaDocenteDetalle extends DocenteCatalogoItem {
-  sedeReferencia: string;
-  bloquesHorarios: BloqueHorarioDisponible[];
-  opcionesContratacion: OpcionContratacionDocente[];
-}
-
 export interface FiltrosCatalogoDocentes {
   modalidad?: ModalidadClase;
-  /** Filtro por área o cátedra musical (v5.0) */
   area?: string;
-  /** Alias compatible con búsqueda por texto de cátedra/instrumento */
   instrumento?: string;
+  limit?: number;
+  offset?: number;
 }
-
-// ============================================================================
-// TIPOS EN MODO PASIVO (ESCROW Y BILLETERA — PRESERVADOS PARA FASES FUTURAS)
-// ============================================================================
-
-export interface SesionClaseRow {
-  id: string;
-  abono_id: string | null;
-  tutor_id: string;
-  alumno_id: string;
-  profesor_id: string;
-  fecha_hora: string;
-  modalidad: ModalidadImparticion;
-  monto_bruto: number;
-  comision_plataforma?: number | null;
-  honorario_neto?: number | null;
-  codigo_sesion: string;
-  enlace_zoom: string | null;
-  estado_sesion: EstadoSesionClase;
-  estado_escrow: EstadoCustodiaEscrow;
-  calificacion_tutor?: number | null;
-  motivo_incumplimiento?: string | null;
-  motivo_contingencia?: string | null;
-  created_at: string;
-}
-
-export interface MovimientoEscrowRow {
-  id: string;
-  sesion_id: string;
-  usuario_id: string;
-  tipo: TipoMovimientoEscrow;
-  monto_usd: number;
-  descripcion: string;
-  created_at: string;
-}
-
-export interface DesgloseHonorario {
-  bruto: number;
-  comisionPlataforma: number;
-  honorarioNeto: number;
-}
-
-export interface DesgloseAbono {
-  tipoClases: 6 | 8;
-  tarifaBaseUnitaria: number;
-  subtotalSinDescuento: number;
-  porcentajeAhorro: 10 | 12;
-  ahorroUsd: number;
-  totalAPagarContado: number;
-  equivalentePorClase: number;
-  comisionPlataformaTotal: number;
-  honorarioNetoDocenteTotal: number;
-}
-
-export interface BloquearFondosParams {
-  abonoId?: string | null;
-  tutorId: string;
-  alumnoId: string;
-  profesorId: string;
-  fechaHora: string;
-  modalidad: ModalidadImparticion;
-  montoBruto: number;
-  codigoSesion?: string;
-  enlaceZoom?: string;
-}
-
-export interface RpcBloquearFondosArgs {
-  p_abono_id: string | null;
-  p_tutor_id: string;
-  p_alumno_id: string;
-  p_profesor_id: string;
-  p_fecha_hora: string;
-  p_modalidad: ModalidadImparticion;
-  p_monto_bruto: number;
-  p_codigo_sesion: string;
-}
-
-export interface RpcConfirmarAsistenciaArgs {
-  p_sesion_id: string;
-  p_tutor_id: string;
-  p_calificacion: number;
-}
-
-export interface RpcConfirmarAsistenciaResponse {
-  ok: boolean;
-  sesion: SesionClaseRow;
-  movimiento_comision: MovimientoEscrowRow;
-  movimiento_liberacion: MovimientoEscrowRow;
-}
-
-export interface ResumenBilleteraTutor {
-  rol: 'tutor';
-  userId: string;
-  saldoDisponibleUsd: number;
-  saldoRetenidoEscrowUsd: number;
-}
-
-export interface ResumenBilleteraProfesor {
-  rol: 'profesor';
-  userId: string;
-  saldo_en_custodia: number;
-  saldo_disponible_corte: number;
-}
-
-export type ResumenBilletera = ResumenBilleteraTutor | ResumenBilleteraProfesor;

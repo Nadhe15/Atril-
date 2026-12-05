@@ -1,50 +1,36 @@
 // src/screens/StudentTeachersScreen.tsx
-import React, { useEffect, useState, useCallback } from 'react';
+/**
+ * Directorio de Docentes Verificados — ATRIL v5.0 (ROB-02, ROB-03, UX-03..06).
+ * - Debounce de 300 ms + cancelación de consultas viejas al escribir en el buscador.
+ * - Chips de las 8 cátedras en ScrollView horizontal (evita empujar los profesores abajo del pliegue).
+ * - SkeletonCardList al cargar, error con `Reintentar` y empty state con botón `Limpiar filtros`.
+ */
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ScrollView,
   StyleSheet,
-  View,
   Text,
   TextInput,
   TouchableOpacity,
-  ActivityIndicator,
+  View,
 } from 'react-native';
-import THEME from '../constants/theme';
-import { obtenerCatalogoDocentes } from '../services/teacherCatalogService';
+import THEME, { LAYOUT, RADII, SHADOWS } from '../constants/theme';
+import {
+  AREAS_CATEDRAS_OFICIALES,
+  obtenerCatalogoDocentes,
+} from '../services/teacherCatalogService';
 import { obtenerResumenValoracionesMultiples } from '../services/reviewService';
 import {
   DocenteCatalogoItem,
   ResumenValoracionDocente,
 } from '../types/atril.types';
+import AppButton from '../components/AppButton';
+import AppIcon from '../components/AppIcon';
+import SkeletonCardList from '../components/SkeletonLoader';
 
 export interface StudentTeachersScreenProps {
-  nombreEstudiante?: string;
+  nombreEstudiante: string;
   onSelectTeacher: (docente: DocenteCatalogoItem) => void;
-}
-
-interface ChipFiltroArea {
-  key: string;
-  label: string;
-  query: string;
-}
-
-const CHIPS_FILTRO_AREAS: ChipFiltroArea[] = [
-  { key: 'Todos', label: 'Todos', query: '' },
-  { key: 'Oboe', label: 'Oboe', query: 'Oboe' },
-  { key: 'Guitarra', label: 'Guitarra', query: 'Guitarra' },
-  { key: 'Cuatro', label: 'Cuatro', query: 'Cuatro' },
-  { key: 'Fagot', label: 'Fagot', query: 'Fagot' },
-  { key: 'Violín', label: 'Violín', query: 'Violín' },
-  { key: 'Canto', label: 'Canto', query: 'Canto' },
-  { key: 'Armonía', label: 'Armonía', query: 'Armonía' },
-];
-
-function obtenerIconoArea(area: string): string {
-  const lower = area.toLowerCase();
-  if (lower.includes('canto') || lower.includes('vocal')) return '🎤';
-  if (lower.includes('guitarra') || lower.includes('cuatro')) return '🎸';
-  if (lower.includes('violín') || lower.includes('violin')) return '🎻';
-  if (lower.includes('armonía') || lower.includes('lenguaje')) return '📘';
-  return '🎼';
 }
 
 function obtenerIniciales(nombre: string): string {
@@ -58,195 +44,223 @@ export default function StudentTeachersScreen({
   nombreEstudiante,
   onSelectTeacher,
 }: StudentTeachersScreenProps) {
-  const [busqueda, setBusqueda] = useState<string>('');
-  const [chipActivo, setChipActivo] = useState<string>('Todos');
-  const [profesores, setProfesores] = useState<DocenteCatalogoItem[]>([]);
-  const [resumenes, setResumenes] = useState<
-    Record<string, ResumenValoracionDocente>
-  >({});
+  const [docentes, setDocentes] = useState<DocenteCatalogoItem[]>([]);
+  const [resumenes, setResumenes] = useState<Record<string, ResumenValoracionDocente>>({});
   const [cargando, setCargando] = useState<boolean>(true);
+  const [errorCarga, setErrorCarga] = useState<string | null>(null);
+  const [busquedaInput, setBusquedaInput] = useState<string>('');
+  const [busquedaDebounced, setBusquedaDebounced] = useState<string>('');
+  const [areaSeleccionada, setAreaSeleccionada] = useState<string>('Todas');
+  const [searchFocused, setSearchFocused] = useState<boolean>(false);
+
+  const reqSeqRef = useRef(0);
+
+  // ROB-03: Debounce de 300 ms para no disparar 2 queries a Supabase por cada letra
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setBusquedaDebounced(busquedaInput.trim());
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [busquedaInput]);
 
   const cargarProfesores = useCallback(async () => {
+    const reqId = ++reqSeqRef.current;
     setCargando(true);
+    setErrorCarga(null);
     try {
-      const chipObj = CHIPS_FILTRO_AREAS.find((c) => c.key === chipActivo);
-      const filtroChip = chipObj?.query || '';
-      const terminoCombinado = busqueda.trim() || filtroChip || undefined;
+      const terminoArea =
+        busquedaDebounced.length > 0
+          ? busquedaDebounced
+          : areaSeleccionada !== 'Todas'
+          ? areaSeleccionada
+          : undefined;
 
-      const resultado = await obtenerCatalogoDocentes({
-        area: terminoCombinado,
+      const lista = await obtenerCatalogoDocentes({
+        area: terminoArea,
+        limit: 50,
       });
 
-      // Si hay tanto texto en el buscador como un chip seleccionado distinto de 'Todos', aplicar ambos
-      const filtradoFinal =
-        busqueda.trim() && filtroChip
-          ? resultado.filter((p) => {
-              const qChip = filtroChip.toLowerCase();
-              return (
-                p.areaPrincipal.toLowerCase().includes(qChip) ||
-                p.areasCertificadas.some((a) => a.toLowerCase().includes(qChip))
-              );
-            })
-          : resultado;
+      if (reqId !== reqSeqRef.current) return;
+      setDocentes(lista);
 
-      setProfesores(filtradoFinal);
-
-      if (filtradoFinal.length > 0) {
+      if (lista.length > 0) {
         const mapa = await obtenerResumenValoracionesMultiples(
-          filtradoFinal.map((p) => p.profesor_id)
+          lista.map((d) => d.profesor_id)
         );
-        setResumenes(mapa);
+        if (reqId === reqSeqRef.current) {
+          setResumenes(mapa);
+        }
       } else {
         setResumenes({});
       }
+    } catch (err) {
+      if (reqId === reqSeqRef.current) {
+        setErrorCarga(
+          err instanceof Error
+            ? err.message
+            : 'No se pudo cargar el directorio de profesores.'
+        );
+      }
     } finally {
-      setCargando(false);
+      if (reqId === reqSeqRef.current) {
+        setCargando(false);
+      }
     }
-  }, [busqueda, chipActivo]);
+  }, [areaSeleccionada, busquedaDebounced]);
 
   useEffect(() => {
     cargarProfesores();
   }, [cargarProfesores]);
 
+  const limpiarFiltros = () => {
+    setBusquedaInput('');
+    setBusquedaDebounced('');
+    setAreaSeleccionada('Todas');
+  };
+
+  const hayFiltros = busquedaInput.trim().length > 0 || areaSeleccionada !== 'Todas';
+
   return (
     <View style={styles.container}>
-      {/* Cabecera Principal */}
       <View style={styles.headerBlock}>
-        <Text style={styles.microTag}>DIRECTORIO ACADÉMICO • FUNDAOBOE</Text>
-        <Text style={styles.mainTitle}>Profesores</Text>
+        <Text style={styles.welcomeText}>Hola, {nombreEstudiante}</Text>
+        <Text style={styles.title}>Directorio de cátedras y profesores</Text>
         <Text style={styles.subtitle}>
-          {nombreEstudiante
-            ? `Hola, ${nombreEstudiante}. Explora las cátedras disponibles e inicia una conversación directa con tu profesor.`
-            : 'Explora las cátedras disponibles e inicia una conversación directa con tu profesor.'}
+          Docentes verificados por Fundaoboe en modalidad 100 % online.
         </Text>
       </View>
 
-      {/* Buscador por Nombre o Área/Cátedra */}
-      <View style={styles.searchBar}>
-        <Text style={styles.searchIcon}>🔍</Text>
+      {/* Buscador accesible con foco y target 44px para limpiar */}
+      <View style={[styles.searchBox, searchFocused && styles.searchBoxFocused]}>
+        <AppIcon
+          name="search"
+          size={17}
+          color={searchFocused ? THEME.primary : THEME.textSubtle}
+        />
         <TextInput
           style={styles.searchInput}
-          placeholder="Buscar por profesor o área (ej. Oboe, Canto, Armonía)..."
-          placeholderTextColor={THEME.borderSoft}
-          value={busqueda}
-          onChangeText={setBusqueda}
+          value={busquedaInput}
+          onChangeText={setBusquedaInput}
+          onFocus={() => setSearchFocused(true)}
+          onBlur={() => setSearchFocused(false)}
+          placeholder="Buscar por cátedra o nombre del profesor..."
+          placeholderTextColor={THEME.textSubtle}
+          returnKeyType="search"
+          accessibilityLabel="Buscar profesor o cátedra"
         />
-        {busqueda.length > 0 && (
+        {busquedaInput.length > 0 && (
           <TouchableOpacity
             style={styles.clearBtn}
-            onPress={() => setBusqueda('')}
+            onPress={() => setBusquedaInput('')}
+            accessibilityRole="button"
+            accessibilityLabel="Limpiar búsqueda"
           >
-            <Text style={styles.clearBtnText}>✕</Text>
+            <AppIcon name="close" size={16} color={THEME.textMuted} />
           </TouchableOpacity>
         )}
       </View>
 
-      {/* Chips de Filtro por Área/Cátedra */}
-      <View style={styles.chipsWrap}>
-        {CHIPS_FILTRO_AREAS.map((chip) => {
-          const activo = chipActivo === chip.key;
+      {/* UX-05: Chips de las 8 cátedras en carrusel horizontal compacto */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.chipsScroll}
+        style={styles.chipsBar}
+      >
+        {['Todas', ...AREAS_CATEDRAS_OFICIALES].map((area) => {
+          const active = areaSeleccionada === area;
           return (
             <TouchableOpacity
-              key={chip.key}
-              style={[styles.filterChip, activo && styles.filterChipActive]}
-              activeOpacity={0.85}
-              onPress={() => setChipActivo(chip.key)}
+              key={area}
+              style={[styles.chip, active && styles.chipActive]}
+              onPress={() => setAreaSeleccionada(area)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
             >
-              <Text
-                style={[
-                  styles.filterChipText,
-                  activo && styles.filterChipTextActive,
-                ]}
-              >
-                {chip.label}
+              <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                {area}
               </Text>
             </TouchableOpacity>
           );
         })}
-      </View>
+      </ScrollView>
 
-      {/* Listado de Tarjetas de Profesores */}
-      {cargando ? (
-        <View style={styles.statusBox}>
-          <ActivityIndicator size="small" color={THEME.primary} />
-          <Text style={styles.statusText}>Consultando profesores...</Text>
+      {cargando && docentes.length === 0 ? (
+        <SkeletonCardList count={3} />
+      ) : errorCarga ? (
+        <View style={styles.errorCard} accessibilityRole="alert">
+          <Text style={styles.errorTitle}>No se pudo cargar el directorio</Text>
+          <Text style={styles.errorDesc}>{errorCarga}</Text>
+          <AppButton
+            label="Reintentar"
+            variant="secondary"
+            icon="refresh"
+            compact
+            onPress={cargarProfesores}
+          />
         </View>
-      ) : profesores.length === 0 ? (
-        <View style={styles.statusBox}>
-          <Text style={styles.emptyTitle}>
-            No se encontraron profesores para este filtro
+      ) : docentes.length === 0 ? (
+        <View style={styles.emptyCard}>
+          <Text style={styles.emptyTitle}>No encontramos profesores con ese filtro</Text>
+          <Text style={styles.emptyDesc}>
+            Prueba otra cátedra oficial o limpia los filtros activos para ver todo el directorio.
           </Text>
-          <Text style={styles.statusText}>
-            Prueba seleccionando &ldquo;Todos&rdquo; o buscando otra cátedra musical.
-          </Text>
+          {hayFiltros && (
+            <AppButton
+              label="Limpiar filtros"
+              variant="secondary"
+              compact
+              onPress={limpiarFiltros}
+              style={{ marginTop: 12 }}
+            />
+          )}
         </View>
       ) : (
-        profesores.map((profesor) => {
-          const iniciales = obtenerIniciales(profesor.nombre);
-          const iconoArea = obtenerIconoArea(profesor.areaPrincipal);
-          const resumen = resumenes[profesor.profesor_id];
-
-          return (
-            <View key={profesor.id} style={styles.teacherCard}>
-              <View style={styles.cardTopRow}>
-                <View style={styles.avatarCircle}>
-                  <Text style={styles.avatarText}>{iniciales}</Text>
-                </View>
-
-                <View style={{ flex: 1 }}>
-                  <View style={styles.nameAndBadgeRow}>
-                    <Text style={styles.teacherName}>{profesor.nombre}</Text>
-                    <View style={styles.verifiedBadge}>
-                      <Text style={styles.verifiedBadgeText}>
-                        ✓ VERIFICADO FUNDAOBOE
+        <View style={styles.list}>
+          {docentes.map((doc) => {
+            const resumen = resumenes[doc.profesor_id];
+            return (
+              <TouchableOpacity
+                key={doc.id}
+                style={styles.teacherCard}
+                activeOpacity={0.85}
+                onPress={() => onSelectTeacher(doc)}
+                accessibilityRole="button"
+                accessibilityLabel={`Ver ficha de ${doc.nombre}`}
+              >
+                <View style={styles.cardTopRow}>
+                  <View style={styles.avatar}>
+                    <Text style={styles.avatarText}>{obtenerIniciales(doc.nombre)}</Text>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.teacherName}>{doc.nombre}</Text>
+                    <Text style={styles.teacherArea}>{doc.areaPrincipal}</Text>
+                  </View>
+                  {resumen && resumen.totalResenas > 0 && (
+                    <View style={styles.ratingPill}>
+                      <AppIcon name="starFilled" size={12} color="#D97706" />
+                      <Text style={styles.ratingText}>
+                        {resumen.promedio.toFixed(1)} ({resumen.totalResenas})
                       </Text>
                     </View>
-                    {resumen && resumen.totalResenas > 0 && (
-                      <View style={styles.ratingBadge}>
-                        <Text style={styles.ratingBadgeText}>
-                          ★ {resumen.promedio.toFixed(1)} ({resumen.totalResenas})
-                        </Text>
-                      </View>
-                    )}
-                  </View>
-
-                  {/* Área Principal Directa (sin etiqueta "Instrumento que toca") */}
-                  <Text style={styles.primaryAreaText}>
-                    {iconoArea} {profesor.areaPrincipal}
-                  </Text>
-
-                  {/* Escuela / Orquesta */}
-                  <Text style={styles.institutionText}>
-                    🏛️ {profesor.nivel_docente}
-                  </Text>
+                  )}
                 </View>
-              </View>
 
-              <Text style={styles.bioText} numberOfLines={2}>
-                {profesor.bio}
-              </Text>
-
-              {/* Chips de Áreas Certificadas */}
-              <View style={styles.certifiedAreasRow}>
-                {profesor.areasCertificadas.map((area) => (
-                  <View key={area} style={styles.areaBadgeChip}>
-                    <Text style={styles.areaBadgeChipText}>{area}</Text>
-                  </View>
-                ))}
-              </View>
-
-              <TouchableOpacity
-                style={styles.profileChatBtn}
-                activeOpacity={0.85}
-                onPress={() => onSelectTeacher(profesor)}
-              >
-                <Text style={styles.profileChatBtnText}>
-                  Ver Perfil y Chatear →
+                <Text style={styles.bioText} numberOfLines={2}>
+                  {doc.bio}
                 </Text>
+
+                <View style={styles.cardFooter}>
+                  <View style={styles.onlineTag}>
+                    <AppIcon name="shield" size={13} color={THEME.success} />
+                    <Text style={styles.onlineTagText}>Verificado · 100 % online</Text>
+                  </View>
+                  <Text style={styles.viewMoreText}>Ver ficha →</Text>
+                </View>
               </TouchableOpacity>
-            </View>
-          );
-        })
+            );
+          })}
+        </View>
       )}
     </View>
   );
@@ -254,222 +268,200 @@ export default function StudentTeachersScreen({
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: THEME.background,
+    paddingBottom: 16,
   },
   headerBlock: {
     marginBottom: 14,
   },
-  microTag: {
+  welcomeText: {
+    fontSize: 12.5,
+    fontWeight: '600',
     color: THEME.primary,
-    fontSize: 10.5,
-    fontWeight: '900',
-    letterSpacing: 0.5,
     marginBottom: 2,
   },
-  mainTitle: {
+  title: {
+    fontSize: 20,
+    fontWeight: '700',
     color: THEME.textTitle,
-    fontSize: 24,
-    fontWeight: '900',
-    marginBottom: 4,
   },
   subtitle: {
-    color: THEME.textBody,
     fontSize: 13,
-    lineHeight: 19,
+    color: THEME.textMuted,
+    marginTop: 3,
   },
-  searchBar: {
+  searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 8,
     backgroundColor: THEME.surface,
-    borderWidth: 1.5,
+    borderWidth: 1.25,
     borderColor: THEME.borderUi,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    marginBottom: 12,
+    borderRadius: RADII.md,
+    minHeight: LAYOUT.minTapTarget,
+    paddingLeft: 12,
+    paddingRight: 4,
+    marginBottom: 10,
   },
-  searchIcon: {
-    fontSize: 15,
-    marginRight: 8,
+  searchBoxFocused: {
+    borderColor: THEME.borderFocus,
+    borderWidth: 1.75,
   },
   searchInput: {
     flex: 1,
-    color: THEME.textTitle,
-    fontSize: 13.5,
-    paddingVertical: 2,
+    fontSize: 14,
+    color: THEME.textBody,
+    paddingVertical: 10,
   },
   clearBtn: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
+    width: LAYOUT.minTapTarget,
+    height: LAYOUT.minTapTarget,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  clearBtnText: {
-    color: THEME.textMuted,
-    fontSize: 14,
-    fontWeight: '900',
+  chipsBar: {
+    marginBottom: 14,
   },
-  chipsWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+  chipsScroll: {
     gap: 8,
-    marginBottom: 16,
+    paddingRight: 12,
   },
-  filterChip: {
-    backgroundColor: THEME.surface,
-    borderWidth: 1.5,
-    borderColor: THEME.borderSoft,
-    borderRadius: 999,
+  chip: {
     paddingHorizontal: 13,
-    paddingVertical: 7,
+    paddingVertical: 8,
+    borderRadius: RADII.pill,
+    backgroundColor: THEME.surface,
+    borderWidth: 1,
+    borderColor: THEME.borderUi,
   },
-  filterChipActive: {
+  chipActive: {
     backgroundColor: THEME.primary,
     borderColor: THEME.primary,
   },
-  filterChipText: {
+  chipText: {
+    fontSize: 12.5,
+    fontWeight: '600',
     color: THEME.textBody,
-    fontSize: 12,
-    fontWeight: '800',
   },
-  filterChipTextActive: {
+  chipTextActive: {
     color: THEME.surface,
-    fontWeight: '900',
   },
-  statusBox: {
+  errorCard: {
+    backgroundColor: THEME.dangerTint,
+    borderRadius: RADII.lg,
+    padding: 18,
+    gap: 8,
+    alignItems: 'flex-start',
+  },
+  errorTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: THEME.dangerText,
+  },
+  errorDesc: {
+    fontSize: 13,
+    color: THEME.dangerText,
+  },
+  emptyCard: {
     backgroundColor: THEME.surface,
-    borderRadius: 16,
-    padding: 24,
-    borderWidth: 1.5,
-    borderColor: THEME.borderSoft,
-    alignItems: 'center',
-    marginBottom: 16,
+    borderRadius: RADII.lg,
+    borderWidth: 1,
+    borderColor: THEME.borderUi,
+    padding: 20,
+    alignItems: 'flex-start',
   },
   emptyTitle: {
-    color: THEME.textTitle,
     fontSize: 15,
-    fontWeight: '900',
+    fontWeight: '700',
+    color: THEME.textTitle,
     marginBottom: 4,
-    textAlign: 'center',
   },
-  statusText: {
+  emptyDesc: {
+    fontSize: 13,
     color: THEME.textMuted,
-    fontSize: 12.5,
-    textAlign: 'center',
-    marginTop: 6,
+    lineHeight: 19,
+  },
+  list: {
+    gap: 12,
   },
   teacherCard: {
     backgroundColor: THEME.surface,
-    borderRadius: 16,
-    padding: 16,
-    borderWidth: 1.5,
+    borderRadius: RADII.lg,
+    borderWidth: 1,
     borderColor: THEME.borderUi,
-    marginBottom: 14,
+    padding: 15,
+    ...SHADOWS.subtle,
   },
   cardTopRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     gap: 12,
     marginBottom: 10,
   },
-  avatarCircle: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: THEME.surfaceSub,
-    borderWidth: 2,
-    borderColor: THEME.primary,
+  avatar: {
+    width: 44,
+    height: 44,
+    borderRadius: RADII.md,
+    backgroundColor: THEME.navy,
     alignItems: 'center',
     justifyContent: 'center',
   },
   avatarText: {
-    color: THEME.primary,
-    fontSize: 16,
-    fontWeight: '900',
-  },
-  nameAndBadgeRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: 4,
-  },
-  teacherName: {
-    color: THEME.textTitle,
-    fontSize: 16,
-    fontWeight: '900',
-  },
-  verifiedBadge: {
-    backgroundColor: THEME.successTint,
-    borderWidth: 1,
-    borderColor: THEME.success,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 5,
-  },
-  verifiedBadgeText: {
-    color: THEME.successText,
-    fontSize: 9.5,
-    fontWeight: '900',
-  },
-  ratingBadge: {
-    backgroundColor: THEME.navy,
-    borderWidth: 1,
-    borderColor: THEME.gold,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 5,
-  },
-  ratingBadgeText: {
     color: THEME.gold,
-    fontSize: 9.5,
-    fontWeight: '900',
-  },
-  primaryAreaText: {
-    color: THEME.primary,
-    fontSize: 14,
-    fontWeight: '900',
-    marginBottom: 2,
-  },
-  institutionText: {
-    color: THEME.textMuted,
-    fontSize: 12,
+    fontSize: 15,
     fontWeight: '700',
   },
-  bioText: {
-    color: THEME.textBody,
+  teacherName: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: THEME.textTitle,
+  },
+  teacherArea: {
     fontSize: 12.5,
-    lineHeight: 18,
+    fontWeight: '600',
+    color: THEME.primary,
+    marginTop: 2,
+  },
+  ratingPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: THEME.goldSoft,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: RADII.pill,
+  },
+  ratingText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: THEME.warnText,
+  },
+  bioText: {
+    fontSize: 13.5,
+    color: THEME.textBody,
+    lineHeight: 19.5,
     marginBottom: 12,
   },
-  certifiedAreasRow: {
+  cardFooter: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-    marginBottom: 14,
-  },
-  areaBadgeChip: {
-    backgroundColor: THEME.surfaceSub,
-    borderWidth: 1,
-    borderColor: THEME.primary,
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  areaBadgeChipText: {
-    color: THEME.textTitle,
-    fontSize: 11.5,
-    fontWeight: '800',
-  },
-  profileChatBtn: {
-    backgroundColor: THEME.primary,
-    borderRadius: 12,
-    paddingVertical: 13,
-    paddingHorizontal: 16,
+    justifyContent: 'space-between',
     alignItems: 'center',
-    justifyContent: 'center',
+    borderTopWidth: 1,
+    borderTopColor: THEME.borderSoft,
+    paddingTop: 10,
   },
-  profileChatBtnText: {
-    color: THEME.surface,
-    fontSize: 13.5,
-    fontWeight: '900',
+  onlineTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  onlineTagText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: THEME.success,
+  },
+  viewMoreText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: THEME.primary,
   },
 });

@@ -207,10 +207,29 @@ describe('4. OBSERVABILIDAD MÍNIMA, LOPNNA Y DOD OPERATIVA — ATRIL v5.0 (Lab 
     const downV5 = path.join(rootDir, 'supabase/migrations/20261118_v5_mvp_verification_chat.down.sql');
     const upStride = path.join(rootDir, 'supabase/migrations/20261122_v5_stride_rls_hardening.sql');
     const downStride = path.join(rootDir, 'supabase/migrations/20261122_v5_stride_rls_hardening.down.sql');
+    const upRlsFix = path.join(rootDir, 'supabase/migrations/20261123_v5_fix_rls_and_profesores.sql');
+    const downRlsFix = path.join(rootDir, 'supabase/migrations/20261123_v5_fix_rls_and_profesores.down.sql');
+    const upReviews = path.join(rootDir, 'supabase/migrations/20261204_v5_resenas_valoraciones.sql');
+    const downReviews = path.join(rootDir, 'supabase/migrations/20261204_v5_resenas_valoraciones.down.sql');
+    const upSecAudit = path.join(rootDir, 'supabase/migrations/20261205_v5_security_rls_and_indexes.sql');
+    const downSecAudit = path.join(rootDir, 'supabase/migrations/20261205_v5_security_rls_and_indexes.down.sql');
     const prTemplate = path.join(rootDir, '.github/PULL_REQUEST_TEMPLATE.md');
     const runbook = path.join(rootDir, 'RUNBOOK.md');
 
-    for (const file of [upV5, downV5, upStride, downStride, prTemplate, runbook]) {
+    for (const file of [
+      upV5,
+      downV5,
+      upStride,
+      downStride,
+      upRlsFix,
+      downRlsFix,
+      upReviews,
+      downReviews,
+      upSecAudit,
+      downSecAudit,
+      prTemplate,
+      runbook,
+    ]) {
       assert.equal(fs.existsSync(file), true, `Debe existir el artefacto DoD: ${file}`);
     }
 

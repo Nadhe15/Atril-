@@ -1,18 +1,29 @@
 // src/screens/AuthLandingScreen.tsx
-import React, { useEffect, useState, useCallback } from 'react';
+/**
+ * Pantalla de Acceso, Registro y Vista Pública — ATRIL v5.0
+ * Endurecida y pulida (SEG-06, UX-01, UX-03..07, CLN-01, CLN-02):
+ * - Contenedor centrado responsivo (`maxWidth: 580` en formularios, `820` en directorio público).
+ * - Inputs estandarizados (`FormInput`: label fijo arriba, ejemplo adentro, ayuda abajo, foco visible,
+ *   limpieza inmediata del error al escribir y validación al salir).
+ * - Un solo recuadro legal LOPNNA (eliminada la duplicación anterior) con animación suave.
+ * - Checkbox de Términos y Privacidad + modal legal + ayuda de recuperación de contraseña.
+ * - Sin estilos muertos de botones demo y sin referencias a "catálogo"/"presencial".
+ */
+import React, { useEffect, useState } from 'react';
 import {
-  StyleSheet,
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
+  LayoutAnimation,
+  Linking,
+  Platform,
   SafeAreaView,
   ScrollView,
-  ActivityIndicator,
-  Platform,
   StatusBar as RNStatusBar,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  UIManager,
+  View,
 } from 'react-native';
-import THEME from '../constants/theme';
+import THEME, { LAYOUT, RADII, SHADOWS } from '../constants/theme';
 import {
   AVISO_LEGAL_LOPNNA_MENORES,
   AVISO_LEGAL_LOPNNA_TITULO,
@@ -30,179 +41,197 @@ import {
   obtenerCatalogoDocentes,
 } from '../services/teacherCatalogService';
 import { DocenteCatalogoItem } from '../types/atril.types';
+import {
+  MIN_PASSWORD_LENGTH,
+  validarFormularioAuthV5,
+} from '../lib/validation';
+import AppButton from '../components/AppButton';
+import AppIcon from '../components/AppIcon';
+import FormInput from '../components/FormInput';
+import LegalModal, { LegalTab } from '../components/LegalModal';
+import SkeletonCardList from '../components/SkeletonLoader';
 
-export type AuthLandingTab = 'auth' | 'quienes_somos' | 'profesores_externa';
-type ModoAuthForm = 'login' | 'registro';
-type RolPostulacion = 'docente' | 'estudiante';
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
 
 export interface AuthLandingScreenProps {
   onAuthSuccess: (usuario: PerfilUsuarioAtril) => void;
-  onPendingVerification?: (usuario: PerfilUsuarioAtril) => void;
+  onPendingVerification: (usuario: PerfilUsuarioAtril) => void;
   onBackToSplash?: () => void;
-  initialTab?: AuthLandingTab;
 }
 
-interface ErroresFormulario {
-  nombreCompleto?: string;
-  cedula?: string;
-  telefono?: string;
-  email?: string;
-  password?: string;
-  areaDocente?: string;
-  nombreRepresentante?: string;
-  cedulaRepresentante?: string;
-  general?: string;
-}
-
-const REGEX_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+type SeccionSuperior = 'acceso' | 'profesores' | 'quienes';
+type ModoAuth = 'login' | 'registro';
+type RolRegistro = 'estudiante' | 'docente';
 
 export default function AuthLandingScreen({
   onAuthSuccess,
   onPendingVerification,
   onBackToSplash,
-  initialTab = 'auth',
 }: AuthLandingScreenProps) {
-  const [activeTopTab, setActiveTopTab] = useState<AuthLandingTab>(initialTab);
-  const [modoAuth, setModoAuth] = useState<ModoAuthForm>('login');
-  const [rolRegistro, setRolRegistro] = useState<RolPostulacion>('estudiante');
+  const [seccion, setSeccion] = useState<SeccionSuperior>('acceso');
+  const [modoAuth, setModoAuth] = useState<ModoAuth>('login');
+  const [rolRegistro, setRolRegistro] = useState<RolRegistro>('estudiante');
   const [esMenorEdad, setEsMenorEdad] = useState<boolean>(false);
 
-  // Campos de formulario
-  const [nombreCompleto, setNombreCompleto] = useState<string>('');
-  const [cedula, setCedula] = useState<string>('');
-  const [telefono, setTelefono] = useState<string>('');
-  const [email, setEmail] = useState<string>('');
-  const [password, setPassword] = useState<string>('');
-  const [mostrarPassword, setMostrarPassword] = useState<boolean>(false);
+  const [nombreCompleto, setNombreCompleto] = useState('');
+  const [cedula, setCedula] = useState('');
+  const [telefono, setTelefono] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [mostrarClave, setMostrarClave] = useState(false);
   const [areaDocente, setAreaDocente] = useState<string>(AREAS_CATEDRAS_OFICIALES[0]);
-  const [nombreRepresentante, setNombreRepresentante] = useState<string>('');
-  const [cedulaRepresentante, setCedulaRepresentante] = useState<string>('');
+  const [nombreRepresentante, setNombreRepresentante] = useState('');
+  const [cedulaRepresentante, setCedulaRepresentante] = useState('');
+  const [aceptoTerminos, setAceptoTerminos] = useState(false);
 
-  const [errores, setErrores] = useState<ErroresFormulario>({});
-  const [cargandoAuth, setCargandoAuth] = useState<boolean>(false);
+  const [errores, setErrores] = useState<Record<string, string>>({});
+  const [enviando, setEnviando] = useState(false);
+  const [legalModalTab, setLegalModalTab] = useState<LegalTab | null>(null);
+  const [mostrarAyudaClave, setMostrarAyudaClave] = useState(false);
 
-  // Estado para la pestaña Profesores (Vista Externa)
+  // Directorio externo público
   const [docentesExternos, setDocentesExternos] = useState<DocenteCatalogoItem[]>([]);
-  const [cargandoDocentes, setCargandoDocentes] = useState<boolean>(false);
+  const [cargandoDocentes, setCargandoDocentes] = useState(false);
+  const [errorDocentes, setErrorDocentes] = useState<string | null>(null);
 
-  const cargarVistaExternaDocentes = useCallback(async () => {
+  const cargarVistaExterna = async () => {
     setCargandoDocentes(true);
+    setErrorDocentes(null);
     try {
-      const lista = await obtenerCatalogoDocentes();
+      const lista = await obtenerCatalogoDocentes({ limit: 30 });
       setDocentesExternos(lista);
+    } catch (err) {
+      setErrorDocentes(
+        err instanceof Error ? err.message : 'No se pudo cargar el directorio público.'
+      );
     } finally {
       setCargandoDocentes(false);
     }
-  }, []);
+  };
 
   useEffect(() => {
-    if (activeTopTab === 'profesores_externa') {
-      cargarVistaExternaDocentes();
+    if (seccion === 'profesores' && docentesExternos.length === 0) {
+      cargarVistaExterna();
     }
-  }, [activeTopTab, cargarVistaExternaDocentes]);
+  }, [seccion]);
 
-  const limpiarErrores = () => setErrores({});
-
-  const validarFormulario = (): boolean => {
-    const nuevos: ErroresFormulario = {};
-
-    if (modoAuth === 'registro') {
-      if (!nombreCompleto.trim() || nombreCompleto.trim().length < 3) {
-        nuevos.nombreCompleto = 'Ingresa nombre y apellido completos.';
-      }
-      if (!cedula.trim() || cedula.trim().length < 5) {
-        nuevos.cedula = 'Ingresa un número de cédula o documento válido.';
-      }
-      if (!telefono.trim() || telefono.trim().length < 7) {
-        nuevos.telefono = 'Ingresa un teléfono de contacto válido.';
-      }
-
-      if (rolRegistro === 'docente') {
-        if (!areaDocente.trim()) {
-          nuevos.areaDocente = 'Selecciona o indica tu área o cátedra principal.';
-        }
-      } else if (esMenorEdad) {
-        if (!nombreRepresentante.trim() || nombreRepresentante.trim().length < 3) {
-          nuevos.nombreRepresentante =
-            'Ingresa el nombre y apellido del padre o representante legal.';
-        }
-        if (!cedulaRepresentante.trim() || cedulaRepresentante.trim().length < 5) {
-          nuevos.cedulaRepresentante =
-            'Ingresa la cédula de identidad del representante legal.';
-        }
-      }
+  const limpiarErrorCampo = (campo: string) => {
+    if (errores[campo] || errores.general) {
+      setErrores((prev) => {
+        const next = { ...prev };
+        delete next[campo];
+        delete next.general;
+        return next;
+      });
     }
+  };
 
-    if (!email.trim() || !REGEX_EMAIL.test(email.trim())) {
-      nuevos.email = 'Ingresa un correo electrónico válido (ej. usuario@correo.com).';
+  const validarCampoIndividual = (campo: string) => {
+    const res = validarFormularioAuthV5({
+      modoAuth,
+      rolRegistro,
+      esMenorEdad,
+      nombreCompleto,
+      cedula,
+      telefono,
+      email,
+      password,
+      areaDocente,
+      nombreRepresentante,
+      cedulaRepresentante,
+      aceptoTerminos: modoAuth === 'registro' ? aceptoTerminos : undefined,
+    });
+    if (res.errores[campo]) {
+      setErrores((prev) => ({ ...prev, [campo]: res.errores[campo] }));
     }
-
-    if (!password || password.length < 6) {
-      nuevos.password = 'La contraseña debe tener al menos 6 caracteres.';
-    }
-
-    setErrores(nuevos);
-    return Object.keys(nuevos).length === 0;
   };
 
   const handleSubmitAuth = async () => {
-    if (!validarFormulario()) return;
+    if (enviando) return;
+    const res = validarFormularioAuthV5({
+      modoAuth,
+      rolRegistro,
+      esMenorEdad,
+      nombreCompleto,
+      cedula,
+      telefono,
+      email,
+      password,
+      areaDocente,
+      nombreRepresentante,
+      cedulaRepresentante,
+      aceptoTerminos: modoAuth === 'registro' ? aceptoTerminos : undefined,
+    });
 
-    setCargandoAuth(true);
+    if (!res.esValido) {
+      setErrores(res.errores);
+      return;
+    }
+
     setErrores({});
-
+    setEnviando(true);
     try {
       if (modoAuth === 'login') {
         const perfil = await iniciarSesionUnificado(email, password);
-        if (
-          (perfil.estado_verificacion === 'pendiente' ||
-            perfil.estado_verificacion === 'suspendido') &&
-          perfil.rol_v5 !== 'admin' &&
-          onPendingVerification
-        ) {
-          onPendingVerification(perfil);
-        } else {
+        if (perfil.rol_v5 === 'admin' || perfil.estado_verificacion === 'verificado') {
           onAuthSuccess(perfil);
+        } else {
+          onPendingVerification(perfil);
         }
-        return;
-      }
-
-      // Registro unificado: la cuenta queda en estado 'pendiente'
-      const nuevoPerfil = await registrarUsuarioUnificado({
-        nombreCompleto,
-        cedula,
-        telefono,
-        email,
-        password,
-        rol: rolRegistro,
-        esMenor: rolRegistro === 'estudiante' ? esMenorEdad : false,
-        tipoEstudiante:
-          rolRegistro === 'estudiante'
-            ? esMenorEdad
-              ? 'apoderado'
-              : 'estudiante_adulto'
-            : undefined,
-        nombreRepresentante:
-          rolRegistro === 'estudiante' && esMenorEdad ? nombreRepresentante : undefined,
-        cedulaRepresentante:
-          rolRegistro === 'estudiante' && esMenorEdad ? cedulaRepresentante : undefined,
-        areaDocente: rolRegistro === 'docente' ? areaDocente : undefined,
-      });
-
-      if (onPendingVerification) {
-        onPendingVerification(nuevoPerfil);
       } else {
-        onAuthSuccess(nuevoPerfil);
+        const perfil = await registrarUsuarioUnificado({
+          nombreCompleto,
+          cedula,
+          telefono,
+          email,
+          password,
+          rol: rolRegistro,
+          esMenor: rolRegistro === 'estudiante' ? esMenorEdad : false,
+          tipoEstudiante:
+            rolRegistro === 'estudiante'
+              ? esMenorEdad
+                ? 'apoderado'
+                : 'estudiante_adulto'
+              : undefined,
+          nombreRepresentante:
+            rolRegistro === 'estudiante' && esMenorEdad
+              ? nombreRepresentante
+              : undefined,
+          cedulaRepresentante:
+            rolRegistro === 'estudiante' && esMenorEdad
+              ? cedulaRepresentante
+              : undefined,
+          areaDocente: rolRegistro === 'docente' ? areaDocente : undefined,
+          aceptoTerminos,
+        });
+        onPendingVerification(perfil);
       }
-    } catch (err: unknown) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'No se pudo procesar la solicitud en Supabase Auth.';
-      setErrores({ general: msg });
+    } catch (err) {
+      setErrores({
+        general:
+          err instanceof Error
+            ? err.message
+            : 'No se pudo completar la operación. Verifica tus datos e intenta de nuevo.',
+      });
     } finally {
-      setCargandoAuth(false);
+      setEnviando(false);
     }
+  };
+
+  const cambiarModo = (nuevo: ModoAuth) => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setModoAuth(nuevo);
+    setErrores({});
+    setMostrarAyudaClave(false);
+  };
+
+  const cambiarEdad = (menor: boolean) => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setEsMenorEdad(menor);
+    limpiarErrorCampo('nombreRepresentante');
+    limpiarErrorCampo('cedulaRepresentante');
   };
 
   return (
@@ -212,625 +241,575 @@ export default function AuthLandingScreen({
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
-        {/* Encabezado Institucional */}
-        <View style={styles.brandHeader}>
-          <View style={styles.brandRow}>
-            <View style={styles.logoBadge}>
-              <Text style={styles.logoEmoji}>🎼</Text>
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.brandTitle}>ATRIL • FUNDAOBOE</Text>
-              <Text style={styles.brandSubtitle}>
-                Red Académica de Cátedras Musicales Verificadas
-              </Text>
-            </View>
-            {onBackToSplash && (
-              <TouchableOpacity style={styles.splashBackBtn} onPress={onBackToSplash}>
-                <Text style={styles.splashBackBtnText}>Inicio</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-
-          {/* 3 Pestañas Superiores Tipo Chip */}
-          <View style={styles.topChipsRow}>
-            <TouchableOpacity
-              style={[
-                styles.topChip,
-                activeTopTab === 'auth' && styles.topChipActive,
-              ]}
-              activeOpacity={0.85}
-              onPress={() => setActiveTopTab('auth')}
-            >
-              <Text
-                style={[
-                  styles.topChipText,
-                  activeTopTab === 'auth' && styles.topChipTextActive,
-                ]}
-              >
-                🔐 Iniciar Sesión / Registro
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[
-                styles.topChip,
-                activeTopTab === 'quienes_somos' && styles.topChipActive,
-              ]}
-              activeOpacity={0.85}
-              onPress={() => setActiveTopTab('quienes_somos')}
-            >
-              <Text
-                style={[
-                  styles.topChipText,
-                  activeTopTab === 'quienes_somos' && styles.topChipTextActive,
-                ]}
-              >
-                🏛️ Quiénes Somos
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[
-                styles.topChip,
-                activeTopTab === 'profesores_externa' && styles.topChipActive,
-              ]}
-              activeOpacity={0.85}
-              onPress={() => setActiveTopTab('profesores_externa')}
-            >
-              <Text
-                style={[
-                  styles.topChipText,
-                  activeTopTab === 'profesores_externa' && styles.topChipTextActive,
-                ]}
-              >
-                🎼 Profesores (Vista Externa)
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* ================================================================= */}
-        {/* PESTAÑA 1: 🔐 INICIAR SESIÓN / REGISTRO                           */}
-        {/* ================================================================= */}
-        {activeTopTab === 'auth' && (
-          <View style={styles.card}>
-            {/* Conmutador: [ Iniciar Sesión ] | [ Postularse / Verificarse ] */}
-            <View style={styles.segmentBar}>
-              <TouchableOpacity
-                style={[
-                  styles.segmentBtn,
-                  modoAuth === 'login' && styles.segmentBtnActive,
-                ]}
-                activeOpacity={0.85}
-                onPress={() => {
-                  setModoAuth('login');
-                  limpiarErrores();
-                }}
-              >
-                <Text
-                  style={[
-                    styles.segmentBtnText,
-                    modoAuth === 'login' && styles.segmentBtnTextActive,
-                  ]}
-                >
-                  Iniciar Sesión
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[
-                  styles.segmentBtn,
-                  modoAuth === 'registro' && styles.segmentBtnActive,
-                ]}
-                activeOpacity={0.85}
-                onPress={() => {
-                  setModoAuth('registro');
-                  limpiarErrores();
-                }}
-              >
-                <Text
-                  style={[
-                    styles.segmentBtnText,
-                    modoAuth === 'registro' && styles.segmentBtnTextActive,
-                  ]}
-                >
-                  Postularse / Verificarse
-                </Text>
-              </TouchableOpacity>
-            </View>
-
-            {/* Selector de Rol en Modo Registro */}
-            {modoAuth === 'registro' && (
-              <View style={styles.roleSelectionBlock}>
-                <Text style={styles.fieldLabel}>
-                  Selecciona el tipo de acreditación que solicitas:
-                </Text>
-
-                {/* Opción 1: 🎻 Postularse como Profesor */}
-                <TouchableOpacity
-                  style={[
-                    styles.roleOptionCard,
-                    rolRegistro === 'docente' && styles.roleOptionCardSelected,
-                  ]}
-                  activeOpacity={0.85}
-                  onPress={() => {
-                    setRolRegistro('docente');
-                    limpiarErrores();
-                  }}
-                >
-                  <View style={styles.radioRow}>
-                    <View
-                      style={[
-                        styles.radioOuter,
-                        rolRegistro === 'docente' && styles.radioOuterSelected,
-                      ]}
-                    >
-                      {rolRegistro === 'docente' && <View style={styles.radioInner} />}
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.roleOptionTitle}>
-                        🎻 Postularse como Profesor
-                      </Text>
-                      <Text style={styles.roleOptionDesc}>
-                        Registra tus datos básicos y área académica. La revisión curricular y entrevista se coordinan por correo con Fundaoboe.
-                      </Text>
-                    </View>
-                  </View>
-                </TouchableOpacity>
-
-                {/* Opción 2: 🎓 Verificarse como Estudiante */}
-                <TouchableOpacity
-                  style={[
-                    styles.roleOptionCard,
-                    rolRegistro === 'estudiante' && styles.roleOptionCardSelected,
-                  ]}
-                  activeOpacity={0.85}
-                  onPress={() => {
-                    setRolRegistro('estudiante');
-                    limpiarErrores();
-                  }}
-                >
-                  <View style={styles.radioRow}>
-                    <View
-                      style={[
-                        styles.radioOuter,
-                        rolRegistro === 'estudiante' && styles.radioOuterSelected,
-                      ]}
-                    >
-                      {rolRegistro === 'estudiante' && (
-                        <View style={styles.radioInner} />
-                      )}
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.roleOptionTitle}>
-                        🎓 Verificarse como Estudiante
-                      </Text>
-                      <Text style={styles.roleOptionDesc}>
-                        Valida tu identidad (o la de tu representante si eres menor de 18 años) para contactar directamente a los maestros.
-                      </Text>
-                    </View>
-                  </View>
-                </TouchableOpacity>
-
-                {/* Sub-selector para Estudiante: Mayor de 18 vs Menor de 18 */}
-                {rolRegistro === 'estudiante' && (
-                  <View style={styles.ageSubBlock}>
-                    <Text style={styles.fieldLabel}>Condición de edad del estudiante:</Text>
-                    <Text style={styles.ageGuideText}>
-                      ⚖️ {MENSAJE_GUIA_EDAD_ESTUDIANTE}
-                    </Text>
-                    <View style={styles.ageButtonsRow}>
-                      <TouchableOpacity
-                        accessibilityRole="radio"
-                        accessibilityState={{ selected: !esMenorEdad }}
-                        accessibilityLabel="Estudiante mayor de 18 años"
-                        style={[
-                          styles.ageChip,
-                          !esMenorEdad && styles.ageChipSelected,
-                        ]}
-                        onPress={() => setEsMenorEdad(false)}
-                      >
-                        <Text
-                          style={[
-                            styles.ageChipText,
-                            !esMenorEdad && styles.ageChipTextSelected,
-                          ]}
-                        >
-                          Mayor de 18 años
-                        </Text>
-                      </TouchableOpacity>
-
-                      <TouchableOpacity
-                        accessibilityRole="radio"
-                        accessibilityState={{ selected: esMenorEdad }}
-                        accessibilityLabel="Estudiante menor de 18 años, requiere representante legal según LOPNNA"
-                        style={[
-                          styles.ageChip,
-                          esMenorEdad && styles.ageChipSelected,
-                        ]}
-                        onPress={() => setEsMenorEdad(true)}
-                      >
-                        <Text
-                          style={[
-                            styles.ageChipText,
-                            esMenorEdad && styles.ageChipTextSelected,
-                          ]}
-                        >
-                          Menor de 18 (Con Representante)
-                        </Text>
-                      </TouchableOpacity>
-                    </View>
-
-                    {esMenorEdad && (
-                      <View
-                        style={[styles.lopnnaNoticeBox, { marginTop: 10, marginBottom: 0 }]}
-                        accessible
-                        accessibilityRole="alert"
-                        accessibilityLiveRegion="polite"
-                      >
-                        <Text style={styles.lopnnaNoticeTitle}>
-                          {RECUADRO_SEGURIDAD_MENOR_LOPNNA_TITULO}
-                        </Text>
-                        <Text style={styles.lopnnaNoticeText}>
-                          {RECUADRO_SEGURIDAD_MENOR_LOPNNA_TEXTO}
-                        </Text>
-                      </View>
-                    )}
-                  </View>
-                )}
+        <View
+          style={[
+            styles.centered,
+            seccion === 'acceso' ? styles.centeredAuth : styles.centeredWide,
+          ]}
+        >
+          {/* Encabezado institucional */}
+          <View style={styles.headerBanner}>
+            <View style={styles.brandRow}>
+              <View style={styles.brandLogo}>
+                <AppIcon name="music" size={18} color={THEME.gold} />
+                <Text style={styles.brandText}>ATRIL</Text>
               </View>
-            )}
+              {onBackToSplash && (
+                <TouchableOpacity
+                  onPress={onBackToSplash}
+                  style={styles.splashBackBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel="Volver a la portada"
+                >
+                  <Text style={styles.splashBackText}>Portada</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+            <Text style={styles.bannerTitle}>Formación musical 100 % online</Text>
+            <Text style={styles.bannerSub}>
+              Cátedras oficiales verificadas por Fundaoboe
+            </Text>
+          </View>
 
-            {/* Campos exclusivos de Registro */}
-            {modoAuth === 'registro' && (
-              <>
-                <View style={styles.fieldGroup}>
-                  <Text style={styles.fieldLabel}>
-                    {rolRegistro === 'docente'
-                      ? 'Nombre y Apellido del Profesor'
-                      : esMenorEdad
-                      ? 'Nombre y Apellido del Estudiante Menor'
-                      : 'Nombre y Apellido del Estudiante'}
+          {/* Navegación superior limpia (3 secciones) */}
+          <View style={styles.topNav} accessibilityRole="tablist">
+            {(
+              [
+                ['acceso', 'Acceso'],
+                ['profesores', 'Profesores'],
+                ['quienes', 'Quiénes somos'],
+              ] as [SeccionSuperior, string][]
+            ).map(([key, label]) => {
+              const active = seccion === key;
+              return (
+                <TouchableOpacity
+                  key={key}
+                  style={[styles.topNavBtn, active && styles.topNavBtnActive]}
+                  onPress={() => setSeccion(key)}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: active }}
+                >
+                  <Text style={[styles.topNavText, active && styles.topNavTextActive]}>
+                    {label}
                   </Text>
-                  <TextInput
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          {/* SECCIÓN 1: ACCESO / REGISTRO */}
+          {seccion === 'acceso' && (
+            <View style={styles.card}>
+              {/* Selector Ingresar / Crear cuenta */}
+              <View style={styles.modeSwitch}>
+                <TouchableOpacity
+                  style={[styles.modeBtn, modoAuth === 'login' && styles.modeBtnActive]}
+                  onPress={() => cambiarModo('login')}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: modoAuth === 'login' }}
+                >
+                  <Text
                     style={[
-                      styles.input,
-                      errores.nombreCompleto ? styles.inputError : undefined,
+                      styles.modeBtnText,
+                      modoAuth === 'login' && styles.modeBtnTextActive,
                     ]}
-                    placeholder="Ej. José Gregorio Sanabria"
-                    placeholderTextColor={THEME.borderSoft}
-                    value={nombreCompleto}
-                    onChangeText={setNombreCompleto}
-                  />
-                  {errores.nombreCompleto && (
-                    <Text style={styles.errorText}>{errores.nombreCompleto}</Text>
-                  )}
-                </View>
-
-                <View style={styles.fieldGroup}>
-                  <Text style={styles.fieldLabel}>Cédula / Documento de Identidad</Text>
-                  <TextInput
+                  >
+                    Ingresar
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.modeBtn, modoAuth === 'registro' && styles.modeBtnActive]}
+                  onPress={() => cambiarModo('registro')}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: modoAuth === 'registro' }}
+                >
+                  <Text
                     style={[
-                      styles.input,
-                      errores.cedula ? styles.inputError : undefined,
+                      styles.modeBtnText,
+                      modoAuth === 'registro' && styles.modeBtnTextActive,
                     ]}
-                    placeholder="Ej. V-18452910"
-                    placeholderTextColor={THEME.borderSoft}
-                    autoCapitalize="characters"
-                    value={cedula}
-                    onChangeText={setCedula}
-                  />
-                  {errores.cedula && (
-                    <Text style={styles.errorText}>{errores.cedula}</Text>
-                  )}
-                </View>
+                  >
+                    Crear cuenta
+                  </Text>
+                </TouchableOpacity>
+              </View>
 
-                <View style={styles.fieldGroup}>
-                  <Text style={styles.fieldLabel}>Teléfono de Contacto (WhatsApp / Móvil)</Text>
-                  <TextInput
-                    style={[
-                      styles.input,
-                      errores.telefono ? styles.inputError : undefined,
-                    ]}
-                    placeholder="Ej. +58 412-5550192"
-                    placeholderTextColor={THEME.borderSoft}
-                    keyboardType="phone-pad"
-                    value={telefono}
-                    onChangeText={setTelefono}
-                  />
-                  {errores.telefono && (
-                    <Text style={styles.errorText}>{errores.telefono}</Text>
-                  )}
-                </View>
-
-                {/* Selector de Área Principal si se postula como Profesor */}
-                {rolRegistro === 'docente' && (
-                  <View style={styles.fieldGroup}>
-                    <Text style={styles.fieldLabel}>Área o Cátedra Principal</Text>
-                    <View style={styles.areasWrap}>
-                      {AREAS_CATEDRAS_OFICIALES.map((area) => {
-                        const activa = areaDocente === area;
-                        return (
-                          <TouchableOpacity
-                            key={area}
-                            style={[
-                              styles.areaPill,
-                              activa && styles.areaPillActive,
-                            ]}
-                            onPress={() => setAreaDocente(area)}
-                          >
-                            <Text
-                              style={[
-                                styles.areaPillText,
-                                activa && styles.areaPillTextActive,
-                              ]}
-                            >
-                              {area}
-                            </Text>
-                          </TouchableOpacity>
-                        );
-                      })}
-                    </View>
-                    {errores.areaDocente && (
-                      <Text style={styles.errorText}>{errores.areaDocente}</Text>
-                    )}
-                  </View>
-                )}
-
-                {/* Datos de Representante Legal si es Estudiante Menor de 18 */}
-                {rolRegistro === 'estudiante' && esMenorEdad && (
-                  <View style={styles.guardianBox}>
-                    <Text style={styles.guardianBoxTitle}>
-                      👨‍👧 Datos del Padre o Representante Legal
-                    </Text>
-
-                    <View
-                      style={styles.lopnnaNoticeBox}
-                      accessible
-                      accessibilityRole="alert"
-                      accessibilityLiveRegion="polite"
+              {modoAuth === 'registro' && (
+                <>
+                  <Text style={styles.groupLabel}>Selecciona tu perfil</Text>
+                  <View style={styles.roleRow}>
+                    <TouchableOpacity
+                      style={[
+                        styles.roleCard,
+                        rolRegistro === 'estudiante' && styles.roleCardActive,
+                      ]}
+                      onPress={() => setRolRegistro('estudiante')}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: rolRegistro === 'estudiante' }}
                     >
-                      <Text style={styles.lopnnaNoticeTitle}>
-                        ⚖️ {AVISO_LEGAL_LOPNNA_TITULO}
-                      </Text>
-                      <Text style={styles.lopnnaNoticeText}>
-                        {AVISO_LEGAL_LOPNNA_MENORES}
-                      </Text>
-                    </View>
-
-                    <View style={styles.fieldGroup}>
-                      <Text style={styles.fieldLabel}>
-                        Nombre y Apellido del Representante
-                      </Text>
-                      <TextInput
-                        accessibilityLabel="Nombre y apellido del padre o representante legal"
-                        accessibilityHint="Campo obligatorio según la LOPNNA para estudiantes menores de 18 años"
-                        style={[
-                          styles.input,
-                          errores.nombreRepresentante ? styles.inputError : undefined,
-                        ]}
-                        placeholder="Ej. Carolina Mendoza"
-                        placeholderTextColor={THEME.borderSoft}
-                        value={nombreRepresentante}
-                        onChangeText={setNombreRepresentante}
+                      <AppIcon
+                        name="user"
+                        size={18}
+                        color={
+                          rolRegistro === 'estudiante' ? THEME.primary : THEME.textMuted
+                        }
                       />
-                      {errores.nombreRepresentante && (
-                        <Text
-                          accessibilityLiveRegion="polite"
-                          style={styles.errorText}
-                        >
-                          {errores.nombreRepresentante}
-                        </Text>
-                      )}
-                    </View>
-
-                    <View style={styles.fieldGroup}>
-                      <Text style={styles.fieldLabel}>
-                        Cédula de Identidad del Representante
-                      </Text>
-                      <TextInput
-                        accessibilityLabel="Cédula de identidad del representante legal"
-                        accessibilityHint="Documento de identidad obligatorio del representante legal"
+                      <Text
                         style={[
-                          styles.input,
-                          errores.cedulaRepresentante ? styles.inputError : undefined,
+                          styles.roleTitle,
+                          rolRegistro === 'estudiante' && styles.roleTitleActive,
                         ]}
-                        placeholder="Ej. V-12450988"
-                        placeholderTextColor={THEME.borderSoft}
-                        autoCapitalize="characters"
-                        value={cedulaRepresentante}
-                        onChangeText={setCedulaRepresentante}
+                      >
+                        Estudiante
+                      </Text>
+                      <Text style={styles.roleHint}>Adulto o menor tutelado</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={[
+                        styles.roleCard,
+                        rolRegistro === 'docente' && styles.roleCardActive,
+                      ]}
+                      onPress={() => setRolRegistro('docente')}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: rolRegistro === 'docente' }}
+                    >
+                      <AppIcon
+                        name="music"
+                        size={18}
+                        color={rolRegistro === 'docente' ? THEME.primary : THEME.textMuted}
                       />
-                      {errores.cedulaRepresentante && (
-                        <Text
-                          accessibilityLiveRegion="polite"
-                          style={styles.errorText}
-                        >
-                          {errores.cedulaRepresentante}
-                        </Text>
-                      )}
-                    </View>
+                      <Text
+                        style={[
+                          styles.roleTitle,
+                          rolRegistro === 'docente' && styles.roleTitleActive,
+                        ]}
+                      >
+                        Profesor
+                      </Text>
+                      <Text style={styles.roleHint}>Aval documental y entrevista</Text>
+                    </TouchableOpacity>
                   </View>
-                )}
-              </>
-            )}
 
-            {/* Campos comunes: Correo y Contraseña */}
-            <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>Correo Electrónico</Text>
-              <TextInput
-                style={[styles.input, errores.email ? styles.inputError : undefined]}
-                placeholder="correo@ejemplo.com"
-                placeholderTextColor={THEME.borderSoft}
+                  {rolRegistro === 'estudiante' && (
+                    <View style={styles.ageBlock}>
+                      <Text style={styles.groupLabel}>Edad del estudiante</Text>
+                      <Text style={styles.ageGuide}>{MENSAJE_GUIA_EDAD_ESTUDIANTE}</Text>
+                      <View style={styles.ageRow}>
+                        <TouchableOpacity
+                          style={[styles.ageChip, !esMenorEdad && styles.ageChipActive]}
+                          onPress={() => cambiarEdad(false)}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: !esMenorEdad }}
+                        >
+                          <Text
+                            style={[
+                              styles.ageChipText,
+                              !esMenorEdad && styles.ageChipTextActive,
+                            ]}
+                          >
+                            Mayor de 18 años
+                          </Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          style={[styles.ageChip, esMenorEdad && styles.ageChipActive]}
+                          onPress={() => cambiarEdad(true)}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: esMenorEdad }}
+                        >
+                          <Text
+                            style={[
+                              styles.ageChipText,
+                              esMenorEdad && styles.ageChipTextActive,
+                            ]}
+                          >
+                            Menor de 18 (Con representante)
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  )}
+
+                  <FormInput
+                    label={
+                      rolRegistro === 'estudiante' && esMenorEdad
+                        ? 'Nombre completo del estudiante menor'
+                        : 'Nombre y apellido completos'
+                    }
+                    placeholder="Ej. Andrea Martínez"
+                    value={nombreCompleto}
+                    onChangeText={(t) => {
+                      setNombreCompleto(t);
+                      limpiarErrorCampo('nombreCompleto');
+                    }}
+                    onBlur={() => validarCampoIndividual('nombreCompleto')}
+                    errorText={errores.nombreCompleto}
+                    autoComplete="name"
+                    returnKeyType="next"
+                  />
+
+                  <FormInput
+                    label="Cédula o documento de identidad"
+                    placeholder="Ej. V-28450123"
+                    helperText="Solo visible para el comité de acreditación de Fundaoboe."
+                    value={cedula}
+                    onChangeText={(t) => {
+                      setCedula(t);
+                      limpiarErrorCampo('cedula');
+                    }}
+                    onBlur={() => validarCampoIndividual('cedula')}
+                    errorText={errores.cedula}
+                    returnKeyType="next"
+                  />
+
+                  <FormInput
+                    label="Teléfono de contacto"
+                    placeholder="Ej. +58 412-5550192"
+                    value={telefono}
+                    onChangeText={(t) => {
+                      setTelefono(t);
+                      limpiarErrorCampo('telefono');
+                    }}
+                    onBlur={() => validarCampoIndividual('telefono')}
+                    errorText={errores.telefono}
+                    keyboardType="phone-pad"
+                    autoComplete="tel"
+                    returnKeyType="next"
+                  />
+
+                  {rolRegistro === 'docente' && (
+                    <View style={{ marginBottom: 14 }}>
+                      <Text style={styles.groupLabel}>Cátedra principal oficial</Text>
+                      <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={styles.catedraChips}
+                      >
+                        {AREAS_CATEDRAS_OFICIALES.map((area) => {
+                          const active = area === areaDocente;
+                          return (
+                            <TouchableOpacity
+                              key={area}
+                              style={[styles.catChip, active && styles.catChipActive]}
+                              onPress={() => {
+                                setAreaDocente(area);
+                                limpiarErrorCampo('areaDocente');
+                              }}
+                              accessibilityRole="button"
+                              accessibilityState={{ selected: active }}
+                            >
+                              <Text
+                                style={[
+                                  styles.catChipText,
+                                  active && styles.catChipTextActive,
+                                ]}
+                              >
+                                {area}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </ScrollView>
+                      {errores.areaDocente ? (
+                        <Text style={styles.inlineError}>{errores.areaDocente}</Text>
+                      ) : null}
+                    </View>
+                  )}
+
+                  {/* UX-05: Un solo recuadro legal LOPNNA consolidado junto a los datos del representante */}
+                  {rolRegistro === 'estudiante' && esMenorEdad && (
+                    <View style={styles.lopnnaSection}>
+                      <View style={styles.lopnnaAlert} accessibilityRole="alert">
+                        <AppIcon name="shield" size={18} color={THEME.warnText} />
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.lopnnaTitle}>
+                            {RECUADRO_SEGURIDAD_MENOR_LOPNNA_TITULO}
+                          </Text>
+                          <Text style={styles.lopnnaBody}>
+                            {RECUADRO_SEGURIDAD_MENOR_LOPNNA_TEXTO}
+                          </Text>
+                          <Text style={styles.lopnnaLegalSub}>
+                            {AVISO_LEGAL_LOPNNA_TITULO}: {AVISO_LEGAL_LOPNNA_MENORES}
+                          </Text>
+                        </View>
+                      </View>
+
+                      <FormInput
+                        label="Nombre completo del representante legal"
+                        placeholder="Ej. Carolina Mendoza"
+                        value={nombreRepresentante}
+                        onChangeText={(t) => {
+                          setNombreRepresentante(t);
+                          limpiarErrorCampo('nombreRepresentante');
+                        }}
+                        onBlur={() => validarCampoIndividual('nombreRepresentante')}
+                        errorText={errores.nombreRepresentante}
+                        returnKeyType="next"
+                      />
+
+                      <FormInput
+                        label="Cédula del representante legal"
+                        placeholder="Ej. V-14920311"
+                        value={cedulaRepresentante}
+                        onChangeText={(t) => {
+                          setCedulaRepresentante(t);
+                          limpiarErrorCampo('cedulaRepresentante');
+                        }}
+                        onBlur={() => validarCampoIndividual('cedulaRepresentante')}
+                        errorText={errores.cedulaRepresentante}
+                        returnKeyType="next"
+                      />
+                    </View>
+                  )}
+                </>
+              )}
+
+              <FormInput
+                label="Correo electrónico"
+                placeholder="usuario@correo.com"
+                value={email}
+                onChangeText={(t) => {
+                  setEmail(t);
+                  limpiarErrorCampo('email');
+                }}
+                onBlur={() => validarCampoIndividual('email')}
+                errorText={errores.email}
                 keyboardType="email-address"
                 autoCapitalize="none"
-                autoCorrect={false}
-                value={email}
-                onChangeText={setEmail}
+                autoComplete="email"
+                returnKeyType="next"
               />
-              {errores.email && <Text style={styles.errorText}>{errores.email}</Text>}
-            </View>
 
-            <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>Contraseña</Text>
-              <View
-                style={[
-                  styles.passwordContainer,
-                  errores.password ? styles.inputError : undefined,
-                ]}
-              >
-                <TextInput
-                  style={styles.passwordInput}
-                  placeholder="Mínimo 6 caracteres"
-                  placeholderTextColor={THEME.borderSoft}
-                  secureTextEntry={!mostrarPassword}
-                  autoCapitalize="none"
-                  value={password}
-                  onChangeText={setPassword}
-                />
-                <TouchableOpacity
-                  style={styles.passwordToggleBtn}
-                  onPress={() => setMostrarPassword((prev) => !prev)}
-                >
-                  <Text style={styles.passwordToggleText}>
-                    {mostrarPassword ? 'Ocultar' : 'Ver'}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-              {errores.password && (
-                <Text style={styles.errorText}>{errores.password}</Text>
-              )}
-            </View>
+              <FormInput
+                label="Contraseña"
+                placeholder={`Mínimo ${MIN_PASSWORD_LENGTH} caracteres`}
+                helperText={
+                  modoAuth === 'registro'
+                    ? `Usa al menos ${MIN_PASSWORD_LENGTH} caracteres combinando letras y números.`
+                    : undefined
+                }
+                value={password}
+                onChangeText={(t) => {
+                  setPassword(t);
+                  limpiarErrorCampo('password');
+                }}
+                onBlur={() => validarCampoIndividual('password')}
+                errorText={errores.password}
+                secureTextEntry={!mostrarClave}
+                autoComplete={modoAuth === 'login' ? 'current-password' : 'new-password'}
+                returnKeyType="done"
+                onSubmitEditing={handleSubmitAuth}
+                rightActionLabel={mostrarClave ? 'Ocultar' : 'Ver'}
+                onRightActionPress={() => setMostrarClave((v) => !v)}
+              />
 
-            {errores.general && (
-              <View style={styles.errorBanner}>
-                <Text style={styles.errorBannerText}>⚠ {errores.general}</Text>
-              </View>
-            )}
-
-            <TouchableOpacity
-              disabled={cargandoAuth}
-              style={[styles.submitBtn, cargandoAuth && styles.submitBtnDisabled]}
-              activeOpacity={0.85}
-              onPress={handleSubmitAuth}
-            >
-              {cargandoAuth ? (
-                <ActivityIndicator size="small" color={THEME.surface} />
-              ) : (
-                <Text style={styles.submitBtnText}>
-                  {modoAuth === 'login'
-                    ? 'Iniciar Sesión →'
-                    : rolRegistro === 'docente'
-                    ? 'Enviar Postulación como Profesor →'
-                    : 'Solicitar Verificación como Estudiante →'}
-                </Text>
-              )}
-            </TouchableOpacity>
-          </View>
-        )}
-
-        {/* ================================================================= */}
-        {/* PESTAÑA 2: 🏛️ QUIÉNES SOMOS                                       */}
-        {/* ================================================================= */}
-        {activeTopTab === 'quienes_somos' && (
-          <View style={styles.card}>
-            <View style={styles.sectionBadge}>
-              <Text style={styles.sectionBadgeText}>FUNDAOBOE</Text>
-            </View>
-
-            <Text style={styles.infoMainTitle}>
-              ¿Qué es ATRIL y cómo funciona nuestra comunidad académica?
-            </Text>
-            <Text style={styles.infoParagraph}>
-              ATRIL es la red oficial de vinculación musical tutelada por Fundaoboe. Conectamos a maestros de trayectoria comprobada con estudiantes verificados en un entorno seguro y de excelencia académica.
-            </Text>
-
-            <View style={styles.infoRoleBox}>
-              <Text style={styles.infoRoleTitle}>🎻 Para Profesores y Maestros</Text>
-              <Text style={styles.infoRoleBullet}>
-                • <Text style={styles.boldText}>Postulación sencilla:</Text> Registra tus datos básicos y el área o cátedra que impartes.
-              </Text>
-              <Text style={styles.infoRoleBullet}>
-                • <Text style={styles.boldText}>Acreditación institucional:</Text> Fundaoboe valida tu trayectoria y credenciales directamente por vía institucional antes de publicar tu perfil.
-              </Text>
-              <Text style={styles.infoRoleBullet}>
-                • <Text style={styles.boldText}>Contacto seguro:</Text> Solo los estudiantes verificados pueden iniciar conversaciones académicas contigo.
-              </Text>
-            </View>
-
-            <View style={styles.infoRoleBox}>
-              <Text style={styles.infoRoleTitle}>
-                🎓 Para Estudiantes y Representantes
-              </Text>
-              <Text style={styles.infoRoleBullet}>
-                • <Text style={styles.boldText}>Verificación de identidad:</Text> Garantizamos la seguridad de toda la comunidad validando a cada alumno o a su representante legal (para menores de 18 años).
-              </Text>
-              <Text style={styles.infoRoleBullet}>
-                • <Text style={styles.boldText}>Cátedras especializadas:</Text> Accede a maestros de Oboe Sinfónico, Guitarra Clásica, Cuatro Venezolano, Fagot, Violín, Canto, Armonía y Lenguaje Musical.
-              </Text>
-              <Text style={styles.infoRoleBullet}>
-                • <Text style={styles.boldText}>Mensajería directa:</Text> Una vez verificada tu cuenta, coordina horarios y objetivos directamente con el profesor en el chat interno.
-              </Text>
-            </View>
-
-            <TouchableOpacity
-              style={styles.submitBtn}
-              activeOpacity={0.85}
-              onPress={() => setActiveTopTab('auth')}
-            >
-              <Text style={styles.submitBtnText}>
-                Ir a Iniciar Sesión / Postularse →
-              </Text>
-            </TouchableOpacity>
-          </View>
-        )}
-
-        {/* ================================================================= */}
-        {/* PESTAÑA 3: 🎼 PROFESORES (VISTA EXTERNA PÚBLICA)                  */}
-        {/* ================================================================= */}
-        {activeTopTab === 'profesores_externa' && (
-          <View style={styles.card}>
-            <Text style={styles.infoMainTitle}>Directorio Público de Cátedras</Text>
-            <Text style={styles.infoParagraph}>
-              Conoce a los maestros acreditados por Fundaoboe y sus áreas de formación. Para consultar perfiles completos y enviar mensajes debes iniciar sesión con una cuenta verificada.
-            </Text>
-
-            {cargandoDocentes ? (
-              <View style={styles.loadingBox}>
-                <ActivityIndicator size="small" color={THEME.primary} />
-                <Text style={styles.loadingText}>Cargando directorio de profesores...</Text>
-              </View>
-            ) : (
-              docentesExternos.map((docente) => (
-                <View key={docente.id} style={styles.externalTeacherCard}>
-                  <View style={styles.externalTeacherInfo}>
-                    <Text style={styles.externalTeacherName}>{docente.nombre}</Text>
-                    <Text style={styles.externalTeacherArea}>
-                      Cátedra: {docente.areaPrincipal}
-                      {docente.areasCertificadas.length > 1
-                        ? ` • ${docente.areasCertificadas.slice(1).join(' • ')}`
-                        : ''}
-                    </Text>
-                  </View>
-
+              {/* CLN-02: Consentimiento explícito de Términos y Privacidad en registro */}
+              {modoAuth === 'registro' && (
+                <View style={styles.consentBlock}>
                   <TouchableOpacity
-                    style={styles.lockedBadge}
-                    activeOpacity={0.85}
+                    style={styles.checkboxRow}
                     onPress={() => {
-                      setModoAuth('login');
-                      setActiveTopTab('auth');
+                      setAceptoTerminos((v) => !v);
+                      limpiarErrorCampo('terminos');
                     }}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: aceptoTerminos }}
                   >
-                    <Text style={styles.lockedBadgeText}>
-                      🔒 Inicia sesión para ver perfil
+                    <View
+                      style={[styles.checkbox, aceptoTerminos && styles.checkboxChecked]}
+                    >
+                      {aceptoTerminos && (
+                        <AppIcon name="check" size={13} color={THEME.surface} />
+                      )}
+                    </View>
+                    <Text style={styles.consentText}>
+                      Acepto los{' '}
+                      <Text
+                        style={styles.consentLink}
+                        onPress={() => setLegalModalTab('terminos')}
+                      >
+                        Términos de Uso
+                      </Text>{' '}
+                      y la{' '}
+                      <Text
+                        style={styles.consentLink}
+                        onPress={() => setLegalModalTab('privacidad')}
+                      >
+                        Política de Privacidad y Protección de Menores (LOPNNA)
+                      </Text>
+                      .
                     </Text>
                   </TouchableOpacity>
+                  {errores.terminos ? (
+                    <Text style={styles.inlineError} accessibilityRole="alert">
+                      {errores.terminos}
+                    </Text>
+                  ) : null}
                 </View>
-              ))
-            )}
-          </View>
-        )}
+              )}
+
+              {errores.general ? (
+                <View style={styles.generalError} accessibilityRole="alert">
+                  <AppIcon name="alert" size={16} color={THEME.danger} />
+                  <Text style={styles.generalErrorText}>{errores.general}</Text>
+                </View>
+              ) : null}
+
+              <AppButton
+                label={modoAuth === 'login' ? 'Ingresar' : 'Enviar solicitud de cuenta'}
+                variant="primary"
+                fullWidth
+                loading={enviando}
+                loadingLabel={
+                  modoAuth === 'login' ? 'Verificando acceso...' : 'Registrando solicitud...'
+                }
+                onPress={handleSubmitAuth}
+                style={{ marginTop: 4 }}
+              />
+
+              {modoAuth === 'login' && (
+                <View style={styles.loginFooter}>
+                  <TouchableOpacity
+                    style={styles.helpBtn}
+                    onPress={() => setMostrarAyudaClave((v) => !v)}
+                    accessibilityRole="button"
+                  >
+                    <Text style={styles.helpBtnText}>¿Olvidaste tu contraseña?</Text>
+                  </TouchableOpacity>
+                  {mostrarAyudaClave && (
+                    <View style={styles.helpCard}>
+                      <Text style={styles.helpCardText}>
+                        Para restablecer tu acceso, escribe desde tu correo registrado a{' '}
+                        <Text
+                          style={styles.consentLink}
+                          onPress={() =>
+                            Linking.openURL(
+                              'mailto:acreditacion@fundaoboe.org.ve?subject=Recuperaci%C3%B3n%20de%20acceso%20ATRIL'
+                            ).catch(() => {})
+                          }
+                        >
+                          acreditacion@fundaoboe.org.ve
+                        </Text>
+                        .
+                      </Text>
+                    </View>
+                  )}
+                </View>
+              )}
+
+              <View style={styles.legalLinksRow}>
+                <TouchableOpacity onPress={() => setLegalModalTab('privacidad')}>
+                  <Text style={styles.legalMiniLink}>Privacidad</Text>
+                </TouchableOpacity>
+                <Text style={styles.legalDot}>·</Text>
+                <TouchableOpacity onPress={() => setLegalModalTab('terminos')}>
+                  <Text style={styles.legalMiniLink}>Términos</Text>
+                </TouchableOpacity>
+                <Text style={styles.legalDot}>·</Text>
+                <TouchableOpacity onPress={() => setLegalModalTab('borrado')}>
+                  <Text style={styles.legalMiniLink}>Borrar mis datos</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+
+          {/* SECCIÓN 2: DIRECTORIO PÚBLICO DE PROFESORES (VISTA EXTERNA) */}
+          {seccion === 'profesores' && (
+            <View style={styles.card}>
+              <Text style={styles.sectionHeading}>Directorio público de las 8 cátedras</Text>
+              <Text style={styles.sectionSub}>
+                Explora los profesores verificados por Fundaoboe sin iniciar sesión. Para ver
+                perfiles completos y abrir el chat interno necesitas una cuenta verificada.
+              </Text>
+
+              {cargandoDocentes ? (
+                <SkeletonCardList count={3} compact />
+              ) : errorDocentes ? (
+                <View style={styles.generalError}>
+                  <Text style={styles.generalErrorText}>{errorDocentes}</Text>
+                  <AppButton
+                    label="Reintentar"
+                    variant="secondary"
+                    compact
+                    onPress={cargarVistaExterna}
+                  />
+                </View>
+              ) : docentesExternos.length === 0 ? (
+                <View style={styles.emptyPublic}>
+                  <Text style={styles.emptyPublicTitle}>
+                    No hay docentes publicados en este momento
+                  </Text>
+                  <AppButton
+                    label="Actualizar"
+                    variant="secondary"
+                    icon="refresh"
+                    compact
+                    onPress={cargarVistaExterna}
+                  />
+                </View>
+              ) : (
+                <View style={styles.publicList}>
+                  {docentesExternos.map((d) => (
+                    <View key={d.id} style={styles.publicTeacherRow}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.publicTeacherName}>{d.nombre}</Text>
+                        <Text style={styles.publicTeacherArea}>
+                          {d.areaPrincipal} · 100 % online
+                        </Text>
+                      </View>
+                      <AppButton
+                        label="Ingresar"
+                        variant="secondary"
+                        icon="lock"
+                        compact
+                        onPress={() => {
+                          setSeccion('acceso');
+                          setModoAuth('login');
+                        }}
+                      />
+                    </View>
+                  ))}
+                </View>
+              )}
+            </View>
+          )}
+
+          {/* SECCIÓN 3: QUIÉNES SOMOS */}
+          {seccion === 'quienes' && (
+            <View style={styles.card}>
+              <Text style={styles.sectionHeading}>Sobre Fundaoboe y ATRIL v5.0</Text>
+              <Text style={styles.aboutBody}>
+                La Fundación Venezolana del Oboe (Fundaoboe) impulsa ATRIL junto a la Universidad
+                Simón Bolívar para conectar estudiantes y familias con profesores acreditados en
+                8 cátedras musicales oficiales bajo modalidad 100 % online.
+              </Text>
+              <Text style={styles.aboutBody}>
+                Todas las cuentas pasan por acreditación institucional vía
+                acreditacion@fundaoboe.org.ve, con un filtro más riguroso para profesores
+                (revisión de trayectoria y entrevista) y protección obligatoria de menores bajo la
+                LOPNNA.
+              </Text>
+              <AppButton
+                label="Crear mi cuenta"
+                variant="primary"
+                fullWidth
+                onPress={() => {
+                  setSeccion('acceso');
+                  setModoAuth('registro');
+                }}
+                style={{ marginTop: 12 }}
+              />
+            </View>
+          )}
+        </View>
       </ScrollView>
+
+      <LegalModal
+        visible={legalModalTab !== null}
+        initialSection={legalModalTab || 'privacidad'}
+        onClose={() => setLegalModalTab(null)}
+      />
     </SafeAreaView>
   );
 }
@@ -842,490 +821,403 @@ const styles = StyleSheet.create({
     paddingTop: Platform.OS === 'android' ? RNStatusBar.currentHeight : 0,
   },
   scrollContent: {
-    padding: 20,
+    padding: 16,
     paddingBottom: 36,
   },
-  brandHeader: {
+  centered: {
+    width: '100%',
+    alignSelf: 'center',
+    gap: 12,
+  },
+  centeredAuth: {
+    maxWidth: LAYOUT.authMaxWidth,
+  },
+  centeredWide: {
+    maxWidth: LAYOUT.maxWidth,
+  },
+  headerBanner: {
     backgroundColor: THEME.navy,
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 16,
+    borderRadius: RADII.lg,
+    padding: 18,
+    ...SHADOWS.card,
   },
   brandRow: {
     flexDirection: 'row',
+    justifyContent: 'space-between',
     alignItems: 'center',
-    gap: 12,
-    marginBottom: 14,
+    marginBottom: 10,
   },
-  logoBadge: {
-    width: 46,
-    height: 46,
-    borderRadius: 12,
-    backgroundColor: THEME.primary,
+  brandLogo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: THEME.navySurface,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: RADII.sm,
     borderWidth: 1,
     borderColor: THEME.gold,
+  },
+  brandText: {
+    color: THEME.surface,
+    fontSize: 14,
+    fontWeight: '700',
+    letterSpacing: 2,
+  },
+  splashBackBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  splashBackText: {
+    color: THEME.surfaceSub,
+    fontSize: 12.5,
+    fontWeight: '600',
+  },
+  bannerTitle: {
+    color: THEME.surface,
+    fontSize: 19,
+    fontWeight: '700',
+  },
+  bannerSub: {
+    color: THEME.gold,
+    fontSize: 12.5,
+    fontWeight: '500',
+    marginTop: 3,
+  },
+  topNav: {
+    flexDirection: 'row',
+    backgroundColor: THEME.surface,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    borderColor: THEME.borderUi,
+    padding: 4,
+    gap: 4,
+  },
+  topNavBtn: {
+    flex: 1,
+    minHeight: LAYOUT.minTapTarget,
+    borderRadius: RADII.sm,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  logoEmoji: {
-    fontSize: 22,
-    color: THEME.surface,
+  topNavBtnActive: {
+    backgroundColor: THEME.primary,
   },
-  brandTitle: {
-    color: THEME.surface,
-    fontSize: 17,
-    fontWeight: '900',
-    letterSpacing: 0.5,
-  },
-  brandSubtitle: {
-    color: THEME.surfaceSub,
-    fontSize: 12,
+  topNavText: {
+    fontSize: 13,
     fontWeight: '600',
+    color: THEME.textMuted,
   },
-  splashBackBtn: {
-    backgroundColor: THEME.primaryHover,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
+  topNavTextActive: {
+    color: THEME.surface,
+  },
+  card: {
+    backgroundColor: THEME.surface,
+    borderRadius: RADII.lg,
     borderWidth: 1,
-    borderColor: THEME.gold,
+    borderColor: THEME.borderUi,
+    padding: 18,
+    ...SHADOWS.card,
   },
-  splashBackBtnText: {
-    color: THEME.gold,
+  modeSwitch: {
+    flexDirection: 'row',
+    backgroundColor: THEME.background,
+    borderRadius: RADII.md,
+    padding: 4,
+    marginBottom: 16,
+    gap: 4,
+  },
+  modeBtn: {
+    flex: 1,
+    minHeight: 40,
+    borderRadius: RADII.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modeBtnActive: {
+    backgroundColor: THEME.surface,
+    ...SHADOWS.subtle,
+  },
+  modeBtnText: {
+    fontSize: 13.5,
+    fontWeight: '600',
+    color: THEME.textMuted,
+  },
+  modeBtnTextActive: {
+    color: THEME.primary,
+    fontWeight: '700',
+  },
+  groupLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: THEME.textTitle,
+    marginBottom: 8,
+  },
+  roleRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 14,
+  },
+  roleCard: {
+    flex: 1,
+    padding: 12,
+    borderRadius: RADII.md,
+    borderWidth: 1.25,
+    borderColor: THEME.borderUi,
+    backgroundColor: THEME.background,
+    gap: 4,
+  },
+  roleCardActive: {
+    borderColor: THEME.primary,
+    backgroundColor: THEME.surfaceSub,
+  },
+  roleTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: THEME.textTitle,
+  },
+  roleTitleActive: {
+    color: THEME.primary,
+  },
+  roleHint: {
     fontSize: 11.5,
-    fontWeight: '800',
+    color: THEME.textMuted,
   },
-  topChipsRow: {
+  ageBlock: {
+    marginBottom: 14,
+  },
+  ageGuide: {
+    fontSize: 12,
+    color: THEME.textMuted,
+    lineHeight: 17,
+    marginBottom: 8,
+  },
+  ageRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
   },
-  topChip: {
-    backgroundColor: THEME.primaryHover,
-    borderWidth: 1,
-    borderColor: THEME.borderSoft,
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  topChipActive: {
-    backgroundColor: THEME.gold,
-    borderColor: THEME.gold,
-  },
-  topChipText: {
-    color: THEME.surface,
-    fontSize: 11.5,
-    fontWeight: '800',
-  },
-  topChipTextActive: {
-    color: THEME.navy,
-    fontWeight: '900',
-  },
-  card: {
-    backgroundColor: THEME.surface,
-    borderRadius: 16,
-    padding: 18,
-    borderWidth: 1.5,
-    borderColor: THEME.borderUi,
-  },
-  segmentBar: {
-    flexDirection: 'row',
-    backgroundColor: THEME.surfaceSub,
-    borderRadius: 12,
-    padding: 4,
-    marginBottom: 18,
-    borderWidth: 1,
-    borderColor: THEME.borderSoft,
-    gap: 6,
-  },
-  segmentBtn: {
-    flex: 1,
-    paddingVertical: 11,
-    borderRadius: 9,
-    alignItems: 'center',
-  },
-  segmentBtnActive: {
-    backgroundColor: THEME.primary,
-  },
-  segmentBtnText: {
-    color: THEME.textBody,
-    fontSize: 12.5,
-    fontWeight: '800',
-  },
-  segmentBtnTextActive: {
-    color: THEME.surface,
-    fontWeight: '900',
-  },
-  roleSelectionBlock: {
-    marginBottom: 16,
-    gap: 10,
-  },
-  roleOptionCard: {
-    backgroundColor: THEME.background,
-    borderWidth: 1.5,
-    borderColor: THEME.borderSoft,
-    borderRadius: 12,
-    padding: 13,
-  },
-  roleOptionCardSelected: {
-    backgroundColor: THEME.surfaceSub,
-    borderColor: THEME.primary,
-    borderWidth: 2,
-  },
-  radioRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-  },
-  radioOuter: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    borderWidth: 2,
-    borderColor: THEME.borderUi,
-    backgroundColor: THEME.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 2,
-  },
-  radioOuterSelected: {
-    borderColor: THEME.primary,
-  },
-  radioInner: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: THEME.primary,
-  },
-  roleOptionTitle: {
-    color: THEME.textTitle,
-    fontSize: 14,
-    fontWeight: '900',
-    marginBottom: 3,
-  },
-  roleOptionDesc: {
-    color: THEME.textMuted,
-    fontSize: 12,
-    lineHeight: 17,
-  },
-  ageSubBlock: {
-    backgroundColor: THEME.background,
-    borderRadius: 12,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: THEME.borderSoft,
-    marginTop: 4,
-  },
-  ageButtonsRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginTop: 4,
-  },
   ageChip: {
-    flex: 1,
-    backgroundColor: THEME.surface,
-    borderWidth: 1.5,
-    borderColor: THEME.borderSoft,
-    borderRadius: 10,
-    paddingVertical: 10,
-    paddingHorizontal: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: THEME.borderUi,
+    backgroundColor: THEME.background,
   },
-  ageChipSelected: {
+  ageChipActive: {
     backgroundColor: THEME.primary,
     borderColor: THEME.primary,
   },
   ageChipText: {
+    fontSize: 12.5,
+    fontWeight: '600',
     color: THEME.textBody,
-    fontSize: 11.5,
-    fontWeight: '800',
-    textAlign: 'center',
   },
-  ageChipTextSelected: {
+  ageChipTextActive: {
     color: THEME.surface,
   },
-  fieldGroup: {
-    marginBottom: 14,
-  },
-  fieldLabel: {
-    color: THEME.textTitle,
-    fontSize: 12.5,
-    fontWeight: '800',
-    marginBottom: 6,
-  },
-  input: {
-    backgroundColor: THEME.background,
-    borderWidth: 1.5,
-    borderColor: THEME.borderSoft,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 11,
-    fontSize: 13.5,
-    color: THEME.textTitle,
-  },
-  inputError: {
-    borderColor: THEME.danger,
-    backgroundColor: THEME.dangerTint,
-  },
-  errorText: {
-    color: THEME.dangerText,
-    fontSize: 11.5,
-    fontWeight: '800',
-    marginTop: 4,
-  },
-  areasWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+  catedraChips: {
     gap: 8,
+    paddingVertical: 2,
   },
-  areaPill: {
-    backgroundColor: THEME.background,
-    borderWidth: 1.5,
-    borderColor: THEME.borderSoft,
-    borderRadius: 999,
+  catChip: {
     paddingHorizontal: 12,
     paddingVertical: 8,
+    borderRadius: RADII.pill,
+    borderWidth: 1,
+    borderColor: THEME.borderUi,
+    backgroundColor: THEME.background,
   },
-  areaPillActive: {
+  catChipActive: {
     backgroundColor: THEME.primary,
     borderColor: THEME.primary,
   },
-  areaPillText: {
+  catChipText: {
+    fontSize: 12.5,
+    fontWeight: '600',
     color: THEME.textBody,
-    fontSize: 12,
-    fontWeight: '800',
   },
-  areaPillTextActive: {
+  catChipTextActive: {
     color: THEME.surface,
   },
-  guardianBox: {
-    backgroundColor: THEME.surfaceSub,
-    borderRadius: 12,
-    padding: 14,
-    borderWidth: 1.5,
-    borderColor: THEME.primary,
+  lopnnaSection: {
+    backgroundColor: '#FFFBEB',
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    borderColor: THEME.warnBorder,
+    padding: 12,
     marginBottom: 14,
   },
-  guardianBoxTitle: {
-    color: THEME.textTitle,
-    fontSize: 13.5,
-    fontWeight: '900',
-    marginBottom: 10,
-  },
-  ageGuideText: {
-    color: THEME.textMuted,
-    fontSize: 12,
-    lineHeight: 17,
-    marginBottom: 8,
-  },
-  lopnnaNoticeBox: {
-    backgroundColor: THEME.warnTint,
-    borderWidth: 1.5,
-    borderColor: THEME.warnText,
-    borderRadius: 10,
-    padding: 12,
+  lopnnaAlert: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
     marginBottom: 12,
   },
-  lopnnaNoticeTitle: {
+  lopnnaTitle: {
+    fontSize: 13.5,
+    fontWeight: '700',
     color: THEME.warnText,
-    fontSize: 12.5,
-    fontWeight: '900',
     marginBottom: 4,
   },
-  lopnnaNoticeText: {
-    color: THEME.textTitle,
-    fontSize: 12,
-    lineHeight: 17.5,
-  },
-  passwordContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: THEME.background,
-    borderWidth: 1.5,
-    borderColor: THEME.borderSoft,
-    borderRadius: 10,
-    paddingLeft: 12,
-    paddingRight: 8,
-  },
-  passwordInput: {
-    flex: 1,
-    paddingVertical: 11,
-    fontSize: 13.5,
-    color: THEME.textTitle,
-  },
-  passwordToggleBtn: {
-    backgroundColor: THEME.surfaceSub,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: THEME.primary,
-  },
-  passwordToggleText: {
-    color: THEME.primary,
-    fontSize: 11.5,
-    fontWeight: '800',
-  },
-  errorBanner: {
-    backgroundColor: THEME.dangerTint,
-    borderWidth: 1.5,
-    borderColor: THEME.danger,
-    borderRadius: 10,
-    padding: 12,
-    marginBottom: 14,
-  },
-  errorBannerText: {
-    color: THEME.dangerText,
+  lopnnaBody: {
     fontSize: 12.5,
-    fontWeight: '800',
-  },
-  submitBtn: {
-    backgroundColor: THEME.primary,
-    borderRadius: 12,
-    paddingVertical: 15,
-    paddingHorizontal: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 4,
-  },
-  submitBtnDisabled: {
-    backgroundColor: THEME.borderSoft,
-  },
-  submitBtnText: {
-    color: THEME.surface,
-    fontSize: 13.5,
-    fontWeight: '900',
-  },
-  sectionBadge: {
-    backgroundColor: THEME.gold,
-    alignSelf: 'flex-start',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 6,
-    marginBottom: 10,
-  },
-  sectionBadgeText: {
-    color: THEME.navy,
-    fontSize: 10.5,
-    fontWeight: '900',
-    letterSpacing: 0.5,
-  },
-  infoMainTitle: {
-    color: THEME.textTitle,
-    fontSize: 18,
-    fontWeight: '900',
-    marginBottom: 8,
-  },
-  infoParagraph: {
-    color: THEME.textBody,
-    fontSize: 13,
-    lineHeight: 19,
-    marginBottom: 16,
-  },
-  infoRoleBox: {
-    backgroundColor: THEME.surfaceSub,
-    borderRadius: 12,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: THEME.borderSoft,
-    marginBottom: 14,
-  },
-  infoRoleTitle: {
-    color: THEME.textTitle,
-    fontSize: 14.5,
-    fontWeight: '900',
-    marginBottom: 8,
-  },
-  infoRoleBullet: {
-    color: THEME.textBody,
-    fontSize: 12.5,
+    color: THEME.warnText,
     lineHeight: 18,
-    marginBottom: 6,
   },
-  boldText: {
-    fontWeight: '900',
-    color: THEME.textTitle,
-  },
-  loadingBox: {
-    paddingVertical: 24,
-    alignItems: 'center',
-  },
-  loadingText: {
+  lopnnaLegalSub: {
+    fontSize: 11.5,
     color: THEME.textMuted,
-    fontSize: 12.5,
-    fontWeight: '700',
-    marginTop: 8,
+    lineHeight: 16.5,
+    marginTop: 6,
   },
-  externalTeacherCard: {
-    backgroundColor: THEME.background,
-    borderWidth: 1.5,
-    borderColor: THEME.borderSoft,
-    borderRadius: 12,
-    padding: 14,
+  consentBlock: {
     marginBottom: 12,
+  },
+  checkboxRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
     gap: 10,
   },
-  externalTeacherInfo: {
-    gap: 4,
+  checkbox: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    borderWidth: 1.5,
+    borderColor: THEME.borderStrong,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 1,
   },
-  externalTeacherName: {
-    color: THEME.textTitle,
-    fontSize: 15.5,
-    fontWeight: '900',
+  checkboxChecked: {
+    backgroundColor: THEME.primary,
+    borderColor: THEME.primary,
   },
-  externalTeacherArea: {
+  consentText: {
+    flex: 1,
+    fontSize: 12.5,
+    color: THEME.textBody,
+    lineHeight: 18,
+  },
+  consentLink: {
     color: THEME.primary,
-    fontSize: 13,
-    fontWeight: '800',
+    fontWeight: '600',
+    textDecorationLine: 'underline',
   },
-  lockedBadge: {
-    backgroundColor: THEME.warnTint,
-    borderWidth: 1,
-    borderColor: THEME.warnText,
-    borderRadius: 8,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    alignSelf: 'flex-start',
-  },
-  lockedBadgeText: {
-    color: THEME.warnText,
+  inlineError: {
     fontSize: 12,
-    fontWeight: '900',
+    fontWeight: '600',
+    color: THEME.danger,
+    marginTop: 5,
   },
-  demoSection: {
-    marginTop: 18,
-    paddingTop: 14,
+  generalError: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: THEME.dangerTint,
+    borderRadius: RADII.sm,
+    padding: 10,
+    marginBottom: 10,
+  },
+  generalErrorText: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '600',
+    color: THEME.dangerText,
+  },
+  loginFooter: {
+    marginTop: 12,
+    alignItems: 'center',
+  },
+  helpBtn: {
+    minHeight: LAYOUT.minTapTarget,
+    justifyContent: 'center',
+  },
+  helpBtnText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: THEME.primary,
+  },
+  helpCard: {
+    backgroundColor: THEME.surfaceSub,
+    borderRadius: RADII.sm,
+    padding: 10,
+    width: '100%',
+  },
+  helpCardText: {
+    fontSize: 12.5,
+    color: THEME.textBody,
+    lineHeight: 18,
+  },
+  legalLinksRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 14,
+    paddingTop: 12,
     borderTopWidth: 1,
     borderTopColor: THEME.borderSoft,
   },
-  demoSectionTitle: {
+  legalMiniLink: {
+    fontSize: 12,
+    fontWeight: '600',
     color: THEME.textMuted,
-    fontSize: 11.5,
-    fontWeight: '900',
-    marginBottom: 10,
-    textAlign: 'center',
   },
-  demoButtonsGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
+  legalDot: {
+    color: THEME.borderStrong,
   },
-  demoCompactBtn: {
-    width: '48.5%',
-    backgroundColor: THEME.surfaceSub,
-    borderWidth: 1.5,
-    borderColor: THEME.primary,
-    borderRadius: 10,
-    paddingVertical: 10,
-    paddingHorizontal: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  demoCompactBtnText: {
+  sectionHeading: {
+    fontSize: 17,
+    fontWeight: '700',
     color: THEME.textTitle,
-    fontSize: 11.5,
-    fontWeight: '900',
-    textAlign: 'center',
+    marginBottom: 6,
+  },
+  sectionSub: {
+    fontSize: 13,
+    color: THEME.textMuted,
+    lineHeight: 19,
+    marginBottom: 14,
+  },
+  emptyPublic: {
+    padding: 16,
+    gap: 10,
+    alignItems: 'flex-start',
+  },
+  emptyPublicTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: THEME.textTitle,
+  },
+  publicList: {
+    gap: 10,
+  },
+  publicTeacherRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: THEME.background,
+    borderWidth: 1,
+    borderColor: THEME.borderSoft,
+    borderRadius: RADII.md,
+    padding: 12,
+  },
+  publicTeacherName: {
+    fontSize: 14.5,
+    fontWeight: '700',
+    color: THEME.textTitle,
+  },
+  publicTeacherArea: {
+    fontSize: 12.5,
+    color: THEME.primary,
+    fontWeight: '500',
+    marginTop: 2,
+  },
+  aboutBody: {
+    fontSize: 14,
+    color: THEME.textBody,
+    lineHeight: 21,
+    marginBottom: 10,
   },
 });

@@ -1,21 +1,30 @@
 // src/screens/PendingVerificationScreen.tsx
+/**
+ * Sala de Espera / Cuenta Suspendida — ATRIL v5.0 (ROB-02, UX-01, UX-03, UX-04, UX-07, CLN-02).
+ * - Contenedor centrado responsivo (`maxWidth: 640`).
+ * - Correo `acreditacion@fundaoboe.org.ve` seleccionable + botón "Copiar correo" (feedback ✓ Copiado) + "Abrir correo" (`mailto:`).
+ * - Manejo explícito de errores de red y botón `Salir` consistente + acceso a eliminación de datos.
+ */
 import React, { useState } from 'react';
 import {
-  StyleSheet,
-  View,
-  Text,
-  TouchableOpacity,
+  Linking,
+  Platform,
   SafeAreaView,
   ScrollView,
-  ActivityIndicator,
-  Platform,
   StatusBar as RNStatusBar,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
 } from 'react-native';
-import THEME from '../constants/theme';
+import THEME, { LAYOUT, RADII, SHADOWS } from '../constants/theme';
 import {
   consultarEstadoVerificacionActual,
   PerfilUsuarioAtril,
 } from '../services/authService';
+import AppButton from '../components/AppButton';
+import AppIcon from '../components/AppIcon';
+import LegalModal from '../components/LegalModal';
 
 export interface PendingVerificationScreenProps {
   usuario: PerfilUsuarioAtril;
@@ -34,36 +43,64 @@ export default function PendingVerificationScreen({
 }: PendingVerificationScreenProps) {
   const [verificando, setVerificando] = useState<boolean>(false);
   const [mensajeEstado, setMensajeEstado] = useState<string | null>(null);
+  const [esErrorEstado, setEsErrorEstado] = useState<boolean>(false);
+  const [copiado, setCopiado] = useState<boolean>(false);
+  const [mostrarBorrado, setMostrarBorrado] = useState<boolean>(false);
 
   const esSuspendido = usuario.estado_verificacion === 'suspendido';
   const esDocente = usuario.rol_v5 === 'docente' || usuario.rol === 'docente';
 
+  const handleCopiarCorreo = async () => {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(CORREO_ACREDITACION_FUNDAOBOE);
+      }
+      setCopiado(true);
+      setTimeout(() => setCopiado(false), 2500);
+    } catch {
+      setCopiado(false);
+    }
+  };
+
+  const handleAbrirCorreo = () => {
+    const subject = encodeURIComponent(
+      `Acreditación ATRIL — ${usuario.nombre_completo}`
+    );
+    Linking.openURL(`mailto:${CORREO_ACREDITACION_FUNDAOBOE}?subject=${subject}`).catch(
+      () => {}
+    );
+  };
+
   const handleRefrescarEstado = async () => {
+    if (verificando) return;
     setVerificando(true);
     setMensajeEstado(null);
+    setEsErrorEstado(false);
     try {
       if (onRefreshStatus) {
         await onRefreshStatus();
       }
-
       const actualizado = await consultarEstadoVerificacionActual(usuario);
-      const estadoActual = actualizado.estado_verificacion;
+      onStatusUpdated?.(actualizado);
 
-      if (onStatusUpdated) {
-        onStatusUpdated(actualizado);
-      }
-
-      if (estadoActual === 'verificado') {
-        setMensajeEstado('✓ ¡Tu cuenta ha sido verificada por Fundaoboe!');
-      } else if (estadoActual === 'suspendido') {
+      if (actualizado.estado_verificacion === 'verificado') {
+        setMensajeEstado('Tu cuenta fue verificada por Fundaoboe.');
+      } else if (actualizado.estado_verificacion === 'suspendido') {
         setMensajeEstado(
           'Tu cuenta figura como suspendida. Comunícate con el comité académico.'
         );
       } else {
         setMensajeEstado(
-          'Tu solicitud sigue en estado pendiente de revisión por Fundaoboe.'
+          'Tu solicitud sigue en estado «Pendiente de verificación» por Fundaoboe.'
         );
       }
+    } catch (err) {
+      setEsErrorEstado(true);
+      setMensajeEstado(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo comprobar tu estado en Supabase. Intenta nuevamente.'
+      );
     } finally {
       setVerificando(false);
     }
@@ -75,158 +112,155 @@ export default function PendingVerificationScreen({
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* Banner Superior de Estado */}
-        <View
-          style={[
-            styles.statusHeaderCard,
-            esSuspendido ? styles.statusHeaderDanger : styles.statusHeaderWarn,
-          ]}
-        >
-          <View
-            style={[
-              styles.statusPill,
-              esSuspendido ? styles.statusPillDanger : styles.statusPillWarn,
-            ]}
-          >
-            <Text
-              style={[
-                styles.statusPillText,
-                esSuspendido
-                  ? styles.statusPillTextDanger
-                  : styles.statusPillTextWarn,
-              ]}
-            >
-              {esSuspendido
-                ? '⛔ CUENTA SUSPENDIDA / INACTIVA'
-                : '⏳ VERIFICACIÓN EN PROCESO'}
-            </Text>
-          </View>
-
-          <Text style={styles.mainTitle}>
-            {esSuspendido
-              ? 'Acceso Temporalmente Restringido'
-              : esDocente
-              ? 'Postulación Docente Recibida'
-              : 'Solicitud de Verificación Estudiantil Recibida'}
-          </Text>
-
-          <Text style={styles.subtitle}>
-            {esSuspendido
-              ? 'Tu cuenta ha sido marcada como suspendida por la administración de Fundaoboe.'
-              : 'Por políticas de protección académica y tutela comunitaria, el acceso al catálogo completo y al chat directo requiere acreditación previa de Fundaoboe.'}
-          </Text>
-        </View>
-
-        {/* Tarjeta Explicativa del Proceso Externo por Correo */}
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>
-            📧 Proceso de Acreditación Externa con Fundaoboe
-          </Text>
-          <Text style={styles.bodyText}>
-            La verificación de identidad, recepción de recaudos documentales y coordinación de entrevista se realizan de forma externa por correo electrónico con el comité de Fundaoboe.
-          </Text>
-
-          <View style={styles.emailReferenceBox}>
-            <Text style={styles.emailLabel}>
-              CORREO INSTITUCIONAL DE ACREDITACIÓN:
-            </Text>
-            <Text style={styles.emailAddress}>{CORREO_ACREDITACION_FUNDAOBOE}</Text>
-            <Text style={styles.emailHint}>
-              Envía un mensaje indicando tu nombre completo, número de cédula y rol solicitado ({esDocente ? 'Profesor' : 'Estudiante'}) para completar tu validación.
-            </Text>
-          </View>
-
-          <View style={styles.stepsList}>
-            <Text style={styles.stepItem}>
-              1. <Text style={styles.stepBold}>Revisión de identidad:</Text> Verificamos tus datos básicos{usuario.es_menor ? ' y los de tu representante legal' : ''}.
-            </Text>
-            <Text style={styles.stepItem}>
-              2. <Text style={styles.stepBold}>Entrevista y aval:</Text>{' '}
-              {esDocente
-                ? 'El consejo académico valida tu cátedra y experiencia pedagógica.'
-                : 'Confirmamos tu perfil formativo para asignarte acceso a los maestros.'}
-            </Text>
-            <Text style={styles.stepItem}>
-              3. <Text style={styles.stepBold}>Activación inmediata:</Text> Una vez aprobado por un administrador, pulsa &ldquo;Comprobar Estado de Verificación&rdquo; para entrar.
-            </Text>
-          </View>
-        </View>
-
-        {/* Resumen de Datos Registrados */}
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>Resumen de tu Solicitud</Text>
-
-          <View style={styles.dataRow}>
-            <Text style={styles.dataLabel}>Titular:</Text>
-            <Text style={styles.dataValue}>{usuario.nombre_completo}</Text>
-          </View>
-
-          <View style={styles.dataRow}>
-            <Text style={styles.dataLabel}>Rol solicitado:</Text>
-            <Text style={styles.dataValue}>
-              {esDocente ? '🎻 Profesor / Maestro' : '🎓 Estudiante'}
-            </Text>
-          </View>
-
-          <View style={styles.dataRow}>
-            <Text style={styles.dataLabel}>Correo registrado:</Text>
-            <Text style={styles.dataValue}>{usuario.email}</Text>
-          </View>
-
-          <View style={styles.dataRow}>
-            <Text style={styles.dataLabel}>Teléfono:</Text>
-            <Text style={styles.dataValue}>
-              {usuario.telefono || 'No especificado'}
-            </Text>
-          </View>
-
-          {esDocente && usuario.area_docente && (
-            <View style={styles.dataRow}>
-              <Text style={styles.dataLabel}>Área / Cátedra:</Text>
-              <Text style={styles.dataValue}>{usuario.area_docente}</Text>
-            </View>
-          )}
-
-          {usuario.es_menor && usuario.nombre_representante && (
-            <View style={styles.dataRow}>
-              <Text style={styles.dataLabel}>Representante legal:</Text>
-              <Text style={styles.dataValue}>
-                {usuario.nombre_representante} ({usuario.cedula_representante})
+        <View style={styles.centered}>
+          <View style={[styles.statusHeader, esSuspendido && styles.statusHeaderDanger]}>
+            <View style={styles.badgePill}>
+              <AppIcon
+                name={esSuspendido ? 'alert' : 'shield'}
+                size={15}
+                color={esSuspendido ? THEME.danger : THEME.gold}
+              />
+              <Text
+                style={[styles.badgeText, esSuspendido && { color: THEME.dangerTint }]}
+              >
+                {esSuspendido ? 'Cuenta suspendida' : 'Pendiente de verificación'}
               </Text>
             </View>
-          )}
-        </View>
 
-        {mensajeEstado && (
-          <View style={styles.feedbackBanner}>
-            <Text style={styles.feedbackText}>{mensajeEstado}</Text>
-          </View>
-        )}
-
-        {/* Acciones: Refrescar Estado y Cerrar Sesión */}
-        <TouchableOpacity
-          disabled={verificando}
-          style={styles.refreshButton}
-          activeOpacity={0.85}
-          onPress={handleRefrescarEstado}
-        >
-          {verificando ? (
-            <ActivityIndicator size="small" color={THEME.surface} />
-          ) : (
-            <Text style={styles.refreshButtonText}>
-              🔄 Comprobar Estado de Verificación
+            <Text style={styles.title}>
+              {esSuspendido
+                ? 'Acceso restringido temporalmente'
+                : 'Completa tu verificación institucional'}
             </Text>
-          )}
-        </TouchableOpacity>
+            <Text style={styles.subtitle}>
+              {esSuspendido
+                ? 'Tu cuenta fue suspendida por el comité de Fundaoboe. Escribe al correo oficial para aclarar tu situación.'
+                : esDocente
+                ? 'Para garantizar la calidad académica y seguridad 100 % online, los docentes pasan por revisión documental y entrevista con Fundaoboe.'
+                : 'Por seguridad de toda la comunidad (y resguardo LOPNNA), todas las cuentas pasan por verificación de Fundaoboe antes de acceder al chat y perfiles completos.'}
+            </Text>
+          </View>
 
-        <TouchableOpacity
-          style={styles.logoutButton}
-          activeOpacity={0.85}
-          onPress={onLogout}
-        >
-          <Text style={styles.logoutButtonText}>Cerrar Sesión</Text>
-        </TouchableOpacity>
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Correo oficial de acreditación</Text>
+            <Text style={styles.emailHighlight} selectable>
+              {CORREO_ACREDITACION_FUNDAOBOE}
+            </Text>
+            <Text style={styles.instructions}>
+              {esDocente
+                ? 'Envía tu síntesis curricular, constancia de trayectoria musical y copia de tu documento de identidad para coordinar tu entrevista online.'
+                : usuario.es_menor
+                ? 'Tu representante legal debe enviar una copia de su documento de identidad y confirmación de autorización LOPNNA indicando el correo registrado.'
+                : 'Envía una copia de tu documento de identidad indicando el correo electrónico con el que te registraste en ATRIL.'}
+            </Text>
+
+            <View style={styles.emailActions}>
+              <AppButton
+                label={copiado ? 'Correo copiado' : 'Copiar correo'}
+                variant="secondary"
+                icon="copy"
+                done={copiado}
+                compact
+                onPress={handleCopiarCorreo}
+                style={{ flex: 1 }}
+              />
+              <AppButton
+                label="Abrir correo"
+                variant="secondary"
+                icon="mail"
+                compact
+                onPress={handleAbrirCorreo}
+                style={{ flex: 1 }}
+              />
+            </View>
+          </View>
+
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Resumen de tu solicitud</Text>
+            <View style={styles.dataList}>
+              <View style={styles.dataItem}>
+                <Text style={styles.dataLabel}>Titular</Text>
+                <Text style={styles.dataValue} selectable>
+                  {usuario.nombre_completo}
+                </Text>
+              </View>
+              <View style={styles.dataItem}>
+                <Text style={styles.dataLabel}>Correo</Text>
+                <Text style={styles.dataValue} selectable>
+                  {usuario.email}
+                </Text>
+              </View>
+              <View style={styles.dataItem}>
+                <Text style={styles.dataLabel}>Perfil</Text>
+                <Text style={styles.dataValue}>
+                  {esDocente
+                    ? `Docente (${usuario.area_docente || 'Oboe Sinfónico'})`
+                    : usuario.es_menor
+                    ? 'Estudiante menor de edad (con representante legal)'
+                    : 'Estudiante adulto'}
+                </Text>
+              </View>
+              {usuario.es_menor && usuario.nombre_representante ? (
+                <View style={styles.dataItem}>
+                  <Text style={styles.dataLabel}>Representante legal (LOPNNA)</Text>
+                  <Text style={styles.dataValue} selectable>
+                    {usuario.nombre_representante} ({usuario.cedula_representante || 'Sin cédula'})
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+          </View>
+
+          {mensajeEstado ? (
+            <View
+              style={[styles.feedbackBox, esErrorEstado && styles.feedbackBoxError]}
+              accessibilityRole="alert"
+            >
+              <Text
+                style={[styles.feedbackText, esErrorEstado && styles.feedbackTextError]}
+              >
+                {mensajeEstado}
+              </Text>
+            </View>
+          ) : null}
+
+          <View style={styles.footerActions}>
+            <AppButton
+              label="Comprobar estado de verificación"
+              variant="primary"
+              icon="refresh"
+              fullWidth
+              loading={verificando}
+              loadingLabel="Consultando en Supabase..."
+              onPress={handleRefrescarEstado}
+            />
+
+            <AppButton
+              label="Cerrar sesión"
+              variant="ghost"
+              icon="logout"
+              fullWidth
+              onPress={onLogout}
+            />
+
+            <TouchableOpacity
+              style={styles.deleteLink}
+              onPress={() => setMostrarBorrado(true)}
+              accessibilityRole="button"
+            >
+              <Text style={styles.deleteLinkText}>
+                Solicitar eliminación de mi cuenta y datos
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
       </ScrollView>
+
+      <LegalModal
+        visible={mostrarBorrado}
+        initialSection="borrado"
+        onClose={() => setMostrarBorrado(false)}
+      />
     </SafeAreaView>
   );
 }
@@ -239,177 +273,133 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     padding: 20,
-    paddingBottom: 36,
+    paddingBottom: 32,
   },
-  statusHeaderCard: {
-    borderRadius: 16,
-    padding: 18,
-    borderWidth: 2,
-    marginBottom: 16,
+  centered: {
+    width: '100%',
+    maxWidth: 640,
+    alignSelf: 'center',
+    gap: 14,
   },
-  statusHeaderWarn: {
-    backgroundColor: THEME.warnTint,
-    borderColor: THEME.warnText,
+  statusHeader: {
+    backgroundColor: THEME.navy,
+    borderRadius: RADII.lg,
+    padding: 20,
+    ...SHADOWS.card,
   },
   statusHeaderDanger: {
-    backgroundColor: THEME.dangerTint,
-    borderColor: THEME.danger,
+    backgroundColor: '#450A0A',
   },
-  statusPill: {
+  badgePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     alignSelf: 'flex-start',
+    backgroundColor: THEME.navySurface,
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: 6,
+    borderRadius: RADII.sm,
     marginBottom: 10,
   },
-  statusPillWarn: {
-    backgroundColor: THEME.gold,
+  badgeText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: THEME.gold,
   },
-  statusPillDanger: {
-    backgroundColor: THEME.danger,
-  },
-  statusPillText: {
-    fontSize: 10.5,
-    fontWeight: '900',
-    letterSpacing: 0.4,
-  },
-  statusPillTextWarn: {
-    color: THEME.navy,
-  },
-  statusPillTextDanger: {
-    color: THEME.surface,
-  },
-  mainTitle: {
-    color: THEME.textTitle,
+  title: {
     fontSize: 20,
-    fontWeight: '900',
+    fontWeight: '700',
+    color: THEME.surface,
     marginBottom: 6,
   },
   subtitle: {
-    color: THEME.textBody,
-    fontSize: 13,
-    lineHeight: 19,
-    fontWeight: '600',
+    fontSize: 13.5,
+    color: THEME.surfaceSub,
+    lineHeight: 20,
   },
   card: {
     backgroundColor: THEME.surface,
-    borderRadius: 16,
-    padding: 18,
-    borderWidth: 1.5,
+    borderRadius: RADII.lg,
+    borderWidth: 1,
     borderColor: THEME.borderUi,
-    marginBottom: 16,
+    padding: 16,
+    ...SHADOWS.subtle,
   },
-  sectionTitle: {
+  cardTitle: {
+    fontSize: 15,
+    fontWeight: '700',
     color: THEME.textTitle,
-    fontSize: 15.5,
-    fontWeight: '900',
     marginBottom: 8,
   },
-  bodyText: {
-    color: THEME.textBody,
-    fontSize: 13,
-    lineHeight: 19,
-    marginBottom: 14,
-  },
-  emailReferenceBox: {
-    backgroundColor: THEME.navy,
-    borderRadius: 12,
-    padding: 16,
-    borderWidth: 1.5,
-    borderColor: THEME.gold,
-    marginBottom: 14,
-  },
-  emailLabel: {
-    color: THEME.gold,
-    fontSize: 10.5,
-    fontWeight: '900',
-    letterSpacing: 0.5,
-    marginBottom: 4,
-  },
-  emailAddress: {
-    color: THEME.surface,
-    fontSize: 17,
-    fontWeight: '900',
-    marginBottom: 6,
-  },
-  emailHint: {
-    color: THEME.surfaceSub,
-    fontSize: 12,
-    lineHeight: 17,
-  },
-  stepsList: {
-    gap: 8,
-  },
-  stepItem: {
-    color: THEME.textBody,
-    fontSize: 12.5,
-    lineHeight: 18,
-  },
-  stepBold: {
-    fontWeight: '900',
-    color: THEME.textTitle,
-  },
-  dataRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingVertical: 7,
-    borderBottomWidth: 1,
-    borderBottomColor: THEME.surfaceSub,
-    gap: 10,
-  },
-  dataLabel: {
-    color: THEME.textMuted,
-    fontSize: 12.5,
+  emailHighlight: {
+    fontSize: 15,
     fontWeight: '700',
-  },
-  dataValue: {
-    color: THEME.textTitle,
-    fontSize: 12.5,
-    fontWeight: '900',
-    flex: 1,
-    textAlign: 'right',
-  },
-  feedbackBanner: {
+    color: THEME.primary,
     backgroundColor: THEME.surfaceSub,
-    borderWidth: 1.5,
-    borderColor: THEME.primary,
-    borderRadius: 12,
     padding: 12,
-    marginBottom: 14,
+    borderRadius: RADII.sm,
+    marginBottom: 10,
   },
-  feedbackText: {
-    color: THEME.textTitle,
-    fontSize: 12.5,
-    fontWeight: '800',
-    textAlign: 'center',
-  },
-  refreshButton: {
-    backgroundColor: THEME.primary,
-    borderRadius: 12,
-    paddingVertical: 15,
-    paddingHorizontal: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
+  instructions: {
+    fontSize: 13.5,
+    color: THEME.textBody,
+    lineHeight: 20,
     marginBottom: 12,
   },
-  refreshButtonText: {
-    color: THEME.surface,
-    fontSize: 14,
-    fontWeight: '900',
+  emailActions: {
+    flexDirection: 'row',
+    gap: 10,
   },
-  logoutButton: {
+  dataList: {
+    gap: 10,
+  },
+  dataItem: {
+    borderBottomWidth: 1,
+    borderBottomColor: THEME.borderSoft,
+    paddingBottom: 8,
+  },
+  dataLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: THEME.textMuted,
+    marginBottom: 2,
+  },
+  dataValue: {
+    fontSize: 14,
+    color: THEME.textBody,
+    fontWeight: '500',
+  },
+  feedbackBox: {
+    backgroundColor: THEME.surfaceSub,
+    borderRadius: RADII.md,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: THEME.primary,
+  },
+  feedbackBoxError: {
     backgroundColor: THEME.dangerTint,
-    borderWidth: 1.5,
     borderColor: THEME.danger,
-    borderRadius: 12,
-    paddingVertical: 14,
-    paddingHorizontal: 16,
+  },
+  feedbackText: {
+    fontSize: 13.5,
+    fontWeight: '600',
+    color: THEME.primary,
+  },
+  feedbackTextError: {
+    color: THEME.dangerText,
+  },
+  footerActions: {
+    gap: 8,
+  },
+  deleteLink: {
+    minHeight: LAYOUT.minTapTarget,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  logoutButtonText: {
-    color: THEME.dangerText,
-    fontSize: 13.5,
-    fontWeight: '900',
+  deleteLinkText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: THEME.textMuted,
+    textDecorationLine: 'underline',
   },
 });

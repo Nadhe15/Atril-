@@ -1,113 +1,37 @@
 // src/services/adminService.ts
+/**
+ * Servicio de Verificación Administrativa — ATRIL v5.0 (Endurecido: SEG-01, SEG-02, SEG-07, ROB-01..03)
+ * - Elimina el backdoor por patrón de correo (`esCorreoSuperadmin`) y la auto-promoción cliente.
+ * - Elimina el "Espejo de Nube" en `movimientos_escrow` (cierra fuga de PII y bypass de verificación).
+ * - Elimina semillas con PII real hardcodeada del bundle frontend.
+ * - Propaga errores reales de Supabase/RLS en vez de simular éxito silenciosamente.
+ */
 import { supabase } from '../lib/supabase';
 import { EstadoVerificacion, RolV5, Usuario } from '../types/atril.types';
 import { createCorrelationId, logger } from '../lib/logger';
+import { esIdentificadorSeguro } from '../lib/validation';
 
 export type FiltroEstadoVerificacion = EstadoVerificacion | 'todos';
 
-const PREFIJO_ESPEJO_NUBE = 'ATRIL_V5_USER:';
-const IDS_SEMILLA_DEMO = new Set([
-  'usr-pend-01',
-  'usr-pend-02',
-  'usr-pend-03',
-]);
-
-/**
- * Semillas en memoria para respaldo de pruebas locales cuando la tabla está vacía.
- */
-const USUARIOS_MEMORIA_FALLBACK = new Map<string, Usuario>([
-  [
-    'usr-pend-01',
-    {
-      id: 'usr-pend-01',
-      email: 'samuel.sanabria@usb.ve',
-      rol: 'estudiante',
-      rol_v5: 'estudiante',
-      estado_verificacion: 'pendiente',
-      tipo_estudiante: 'estudiante_adulto',
-      cedula_identidad: 'V-26841920',
-      nombre_completo: 'Samuel Sanabria (Estudiante Adulto)',
-      telefono: '+58 412-5550192',
-      es_menor: false,
-      created_at: new Date(Date.now() - 3600 * 1000 * 5).toISOString(),
-    },
-  ],
-  [
-    'usr-pend-02',
-    {
-      id: 'usr-pend-02',
-      email: 'carolina.mendoza@correo.com',
-      rol: 'estudiante',
-      rol_v5: 'estudiante',
-      estado_verificacion: 'pendiente',
-      tipo_estudiante: 'apoderado',
-      cedula_identidad: 'V-14920311',
-      nombre_completo: 'Mateo Mendoza (Menor • Rep: Carolina Mendoza)',
-      telefono: '+58 414-3219870',
-      es_menor: true,
-      nombre_representante: 'Carolina Mendoza',
-      cedula_representante: 'V-14920311',
-      created_at: new Date(Date.now() - 3600 * 1000 * 3).toISOString(),
-    },
-  ],
-  [
-    'usr-pend-03',
-    {
-      id: 'usr-pend-03',
-      email: 'carlos.reveron@conservatorio.ve',
-      rol: 'docente',
-      rol_v5: 'docente',
-      estado_verificacion: 'pendiente',
-      cedula_identidad: 'V-11204885',
-      nombre_completo: 'Prof. Carlos Reverón (Guitarra Clásica)',
-      telefono: '+58 424-1984432',
-      area_docente: 'Guitarra Clásica',
-      created_at: new Date(Date.now() - 3600 * 1000 * 2).toISOString(),
-    },
-  ],
-  [
-    '99999999-9999-9999-9999-999999999999',
-    {
-      id: '99999999-9999-9999-9999-999999999999',
-      email: 'jg.sanabria@fundaoboe.org',
-      rol: 'docente',
-      rol_v5: 'docente',
-      estado_verificacion: 'verificado',
-      cedula_identidad: 'V-10458921',
-      nombre_completo: 'Mtro. José Gregorio Sanabria',
-      telefono: '+58 412-9001122',
-      area_docente: 'Oboe Sinfónico',
-      created_at: new Date(Date.now() - 3600 * 1000 * 48).toISOString(),
-    },
-  ],
-]);
-
-/**
- * Determina si un correo electrónico corresponde a una cuenta Superadmin de Fundaoboe.
- */
-export function esCorreoSuperadmin(email?: string | null): boolean {
-  const correo = (email || '').trim().toLowerCase();
-  if (!correo) return false;
-  return (
-    correo.includes('virginia') ||
-    correo.startsWith('admin@') ||
-    correo.startsWith('superadmin@') ||
-    correo === 'acreditacion@fundaoboe.org.ve' ||
-    correo === 'acreditacion@fundaoboe.org'
-  );
+export interface OpcionesListadoAdmin {
+  busqueda?: string;
+  limit?: number;
+  offset?: number;
 }
 
-export function normalizarRolV5(
-  rolRaw?: string | null,
-  emailFallback?: string | null
-): RolV5 {
+const USUARIOS_CACHE_SESION = new Map<string, Usuario>();
+
+/**
+ * Normaliza el rol únicamente a partir del campo `rol` proveniente de PostgreSQL.
+ * SEG-01: Jamás infiere ni eleva a `'admin'` a partir del correo electrónico.
+ */
+export function normalizarRolV5(rolRaw?: string | null): RolV5 {
   const valor = (rolRaw || '').trim().toLowerCase();
   if (
     valor === 'admin' ||
     valor === 'administrador' ||
     valor === 'superadmin' ||
-    valor === 'revision_fundaoboe' ||
-    esCorreoSuperadmin(emailFallback)
+    valor === 'revision_fundaoboe'
   ) {
     return 'admin';
   }
@@ -131,38 +55,34 @@ export function normalizarEstadoVerificacion(
 }
 
 /**
- * Registra o sincroniza un usuario en la caché local de verificación administrativa.
+ * Registra o sincroniza un usuario en la caché de la sesión activa (limpiada en `signOut`).
  */
 export function sincronizarUsuarioEnCacheAdmin(usuario: Usuario): void {
   const normalizado: Usuario = {
     ...usuario,
-    rol_v5: usuario.rol_v5 ?? normalizarRolV5(usuario.rol, usuario.email),
+    rol_v5: usuario.rol_v5 ?? normalizarRolV5(usuario.rol),
     estado_verificacion: normalizarEstadoVerificacion(usuario.estado_verificacion),
   };
-  USUARIOS_MEMORIA_FALLBACK.set(normalizado.id, normalizado);
+  USUARIOS_CACHE_SESION.set(normalizado.id, normalizado);
+}
+
+export function obtenerUsuarioDeCacheAdmin(userId: string): Usuario | undefined {
+  return USUARIOS_CACHE_SESION.get(userId);
 }
 
 /**
- * Obtiene un usuario desde la caché en memoria si existe.
+ * Purga la caché en memoria al cerrar sesión (ROB-01).
  */
-export function obtenerUsuarioDeCacheAdmin(userId: string): Usuario | undefined {
-  return USUARIOS_MEMORIA_FALLBACK.get(userId);
-}
-
-function esCorreoDiagnosticoTemporal(email?: string | null): boolean {
-  const correo = (email || '').trim().toLowerCase();
-  return correo.startsWith('test.diag.') || correo.startsWith('test.diag2.') || correo.startsWith('test.diag3.') || correo.startsWith('ratecheck.');
+export function limpiarCacheAdmin(): void {
+  USUARIOS_CACHE_SESION.clear();
 }
 
 function mapearFilaAUsuarioV5(row: Record<string, unknown>): Usuario {
   const id = String(row.id || '');
-  const enCache = USUARIOS_MEMORIA_FALLBACK.get(id);
-  const email = String(row.email || enCache?.email || '');
-  const rolBruto = String(row.rol || enCache?.rol || 'estudiante');
-  const rolV5 = normalizarRolV5(rolBruto, email);
-  const estado = normalizarEstadoVerificacion(
-    (row.estado_verificacion as string | undefined) ?? enCache?.estado_verificacion
-  );
+  const email = String(row.email || '');
+  const rolBruto = String(row.rol || 'estudiante');
+  const rolV5 = normalizarRolV5(rolBruto);
+  const estado = normalizarEstadoVerificacion(row.estado_verificacion as string | undefined);
 
   return {
     id,
@@ -170,202 +90,17 @@ function mapearFilaAUsuarioV5(row: Record<string, unknown>): Usuario {
     rol: (rolBruto as Usuario['rol']) || rolV5,
     rol_v5: rolV5,
     estado_verificacion: estado,
-    tipo_estudiante:
-      (row.tipo_estudiante as Usuario['tipo_estudiante']) ??
-      enCache?.tipo_estudiante ??
-      null,
-    cedula_identidad: String(
-      row.cedula_identidad || enCache?.cedula_identidad || 'No especificada'
-    ),
-    nombre_completo: String(
-      row.nombre_completo || enCache?.nombre_completo || 'Usuario ATRIL'
-    ),
+    tipo_estudiante: (row.tipo_estudiante as Usuario['tipo_estudiante']) ?? null,
+    cedula_identidad: String(row.cedula_identidad || 'No especificada'),
+    nombre_completo: String(row.nombre_completo || 'Usuario ATRIL'),
     telefono:
-      row.telefono !== undefined && row.telefono !== null
-        ? String(row.telefono)
-        : enCache?.telefono ?? null,
-    es_menor:
-      typeof row.es_menor === 'boolean' ? row.es_menor : enCache?.es_menor ?? false,
-    nombre_representante:
-      (row.nombre_representante as string | null) ??
-      enCache?.nombre_representante ??
-      null,
-    cedula_representante:
-      (row.cedula_representante as string | null) ??
-      enCache?.cedula_representante ??
-      null,
-    area_docente: (row.area_docente as string | null) ?? enCache?.area_docente ?? null,
-    created_at:
-      (row.created_at as string | undefined) ??
-      enCache?.created_at ??
-      new Date().toISOString(),
+      row.telefono !== undefined && row.telefono !== null ? String(row.telefono) : null,
+    es_menor: Boolean(row.es_menor),
+    nombre_representante: (row.nombre_representante as string | null) ?? null,
+    cedula_representante: (row.cedula_representante as string | null) ?? null,
+    area_docente: (row.area_docente as string | null) ?? null,
+    created_at: (row.created_at as string | undefined) ?? new Date().toISOString(),
   };
-}
-
-/**
- * Sincroniza un registro de usuario en el espejo de nube de Supabase para garantizar
- * visibilidad inmediata entre clientes incluso cuando `mailer_autoconfirm` está desactivado.
- */
-export async function guardarUsuarioEnEspejoNube(usuario: Usuario): Promise<void> {
-  try {
-    if (!usuario.id || IDS_SEMILLA_DEMO.has(usuario.id) || esCorreoDiagnosticoTemporal(usuario.email)) {
-      return;
-    }
-    const payload: Usuario = {
-      id: usuario.id,
-      email: (usuario.email || '').trim().toLowerCase(),
-      nombre_completo: usuario.nombre_completo || 'Usuario ATRIL',
-      rol: normalizarRolV5(usuario.rol_v5 || usuario.rol, usuario.email),
-      rol_v5: normalizarRolV5(usuario.rol_v5 || usuario.rol, usuario.email),
-      estado_verificacion: normalizarEstadoVerificacion(usuario.estado_verificacion),
-      tipo_estudiante: usuario.tipo_estudiante ?? null,
-      cedula_identidad: usuario.cedula_identidad || 'No especificada',
-      telefono: usuario.telefono ?? null,
-      es_menor: Boolean(usuario.es_menor),
-      nombre_representante: usuario.nombre_representante ?? null,
-      cedula_representante: usuario.cedula_representante ?? null,
-      area_docente: usuario.area_docente ?? null,
-      created_at: usuario.created_at || new Date().toISOString(),
-    };
-
-    const descripcion = `${PREFIJO_ESPEJO_NUBE}${JSON.stringify(payload)}`;
-
-    await supabase
-      .from('movimientos_escrow')
-      .delete()
-      .eq('usuario_id', usuario.id)
-      .eq('monto_usd', 0);
-
-    await supabase.from('movimientos_escrow').insert([
-      {
-        usuario_id: usuario.id,
-        tipo: 'recarga',
-        monto_usd: 0,
-        descripcion,
-      },
-    ]);
-  } catch {
-    // Ignorar silenciosamente en entorno de pruebas unitarias o si la tabla pasiva no está disponible
-  }
-}
-
-/**
- * Recupera los usuarios sincronizados en el espejo de nube de Supabase.
- */
-export async function leerUsuariosDeEspejoNube(): Promise<Map<string, Usuario>> {
-  const mapa = new Map<string, Usuario>();
-  try {
-    const { data, error } = await supabase
-      .from('movimientos_escrow')
-      .select('usuario_id, descripcion, created_at')
-      .eq('monto_usd', 0)
-      .order('created_at', { ascending: true });
-
-    if (!error && Array.isArray(data)) {
-      for (const row of data as Record<string, unknown>[]) {
-        const desc = typeof row.descripcion === 'string' ? row.descripcion : '';
-        if (desc.startsWith(PREFIJO_ESPEJO_NUBE)) {
-          try {
-            const parsed = JSON.parse(desc.slice(PREFIJO_ESPEJO_NUBE.length)) as Record<string, unknown>;
-            const u = mapearFilaAUsuarioV5(parsed);
-            if (u.id && !esCorreoDiagnosticoTemporal(u.email)) {
-              mapa.set(u.id, u);
-              USUARIOS_MEMORIA_FALLBACK.set(u.id, u);
-            }
-          } catch {
-            // Ignorar JSON malformado
-          }
-        }
-      }
-    }
-  } catch {
-    // Ignorar en entorno de pruebas
-  }
-  return mapa;
-}
-
-/**
- * Busca un usuario específico en el espejo de nube por su ID o correo electrónico.
- */
-export async function obtenerUsuarioDeEspejoNube(
-  userId?: string | null,
-  email?: string | null
-): Promise<Usuario | undefined> {
-  const mapa = await leerUsuariosDeEspejoNube();
-  if (userId && mapa.has(userId)) {
-    return mapa.get(userId);
-  }
-  const correoLimpio = (email || '').trim().toLowerCase();
-  if (correoLimpio) {
-    for (const u of mapa.values()) {
-      if ((u.email || '').trim().toLowerCase() === correoLimpio) {
-        return u;
-      }
-    }
-  }
-  return undefined;
-}
-
-/**
- * Asegura que cuando el Superadmin (Virginia) tiene sesión activa en Supabase Auth,
- * su propia fila en `public.usuarios` (`id = auth.uid()`) tenga `rol = 'admin'` en minúsculas
- * y `estado_verificacion = 'verificado'`. Esto garantiza que la función PostgreSQL
- * `public.es_admin_atril()` retorne `TRUE` y permita leer y aprobar a todos los usuarios pendientes.
- */
-export async function asegurarRolAdminEnBaseDeDatos(): Promise<void> {
-  try {
-    const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
-    const user = sessionData?.session?.user;
-    if (sessionErr || !user) return;
-
-    const meta = (user.user_metadata || {}) as Record<string, unknown>;
-    const { data: filaPropia } = await supabase
-      .from('usuarios')
-      .select('*')
-      .eq('id', user.id)
-      .maybeSingle();
-
-    const filaObj = (filaPropia || {}) as Record<string, unknown>;
-    const rolDeterminado = normalizarRolV5(
-      (filaObj.rol as string | undefined) ||
-        (meta.rol as string | undefined) ||
-        (meta.rol_v5 as string | undefined),
-      user.email
-    );
-
-    if (rolDeterminado !== 'admin') return;
-
-    // Si en PostgreSQL la fila aún no existe o tiene 'ADMIN' en mayúsculas / otro valor, normalizar a 'admin'
-    if (!filaPropia || filaObj.rol !== 'admin' || filaObj.estado_verificacion !== 'verificado') {
-      await supabase
-        .from('usuarios')
-        .upsert(
-          [
-            {
-              id: user.id,
-              email: (user.email || '').trim().toLowerCase(),
-              nombre_completo:
-                (filaObj.nombre_completo as string | undefined) ||
-                (meta.nombre_completo as string | undefined) ||
-                'Virginia Moreno (Superadmin Fundaoboe)',
-              rol: 'admin',
-              estado_verificacion: 'verificado',
-              cedula_identidad:
-                (filaObj.cedula_identidad as string | undefined) ||
-                (meta.cedula_identidad as string | undefined) ||
-                'V-10293847',
-              telefono:
-                (filaObj.telefono as string | null | undefined) ??
-                (meta.telefono as string | null | undefined) ??
-                null,
-            },
-          ],
-          { onConflict: 'id' }
-        );
-    }
-  } catch {
-    // Continuar sin bloquear
-  }
 }
 
 function ordenarUsuariosParaAdmin(lista: Usuario[]): Usuario[] {
@@ -384,96 +119,65 @@ function ordenarUsuariosParaAdmin(lista: Usuario[]): Usuario[] {
 }
 
 /**
- * Lista todos los usuarios registrados filtrables por `estado_verificacion`
- * ('pendiente' | 'verificado' | 'suspendido' | 'todos').
+ * Lista usuarios registrados en `public.usuarios` filtrables por estado y búsqueda local,
+ * con paginación acotada (ROB-03) y propagación explícita de errores (ROB-02).
  */
 export async function listarUsuariosVerificacion(
-  filtroEstado: FiltroEstadoVerificacion = 'todos'
+  filtroEstado: FiltroEstadoVerificacion = 'todos',
+  opciones?: OpcionesListadoAdmin
 ): Promise<Usuario[]> {
-  const combinados = new Map<string, Usuario>();
+  const limit = Math.min(200, Math.max(1, opciones?.limit ?? 50));
+  const offset = Math.max(0, opciones?.offset ?? 0);
 
-  try {
-    await asegurarRolAdminEnBaseDeDatos();
+  let query = supabase
+    .from('usuarios')
+    .select('*')
+    .order('created_at', { ascending: false })
+    .range(offset, offset + limit - 1);
 
-    // 1. Leer espejo de nube en Supabase (usuarios registrados aún sin sesión confirmada)
-    const espejoNube = await leerUsuariosDeEspejoNube();
-    for (const [id, u] of espejoNube.entries()) {
-      if (!esCorreoDiagnosticoTemporal(u.email)) {
-        combinados.set(id, u);
-      }
-    }
-
-    // 2. Consultar tabla principal `public.usuarios` en Supabase
-    let query = supabase
-      .from('usuarios')
-      .select('*')
-      .order('created_at', { ascending: false });
-
-    if (filtroEstado !== 'todos') {
-      query = query.eq('estado_verificacion', filtroEstado);
-    }
-
-    const { data, error } = await query;
-
-    if (!error && data && data.length > 0) {
-      for (const fila of data as Record<string, unknown>[]) {
-        const u = mapearFilaAUsuarioV5(fila);
-        if (esCorreoDiagnosticoTemporal(u.email)) continue;
-
-        // Si el espejo de nube tiene una actualización más reciente, respetarla o priorizar BD
-        const enEspejo = espejoNube.get(u.id);
-        const fusionado: Usuario = enEspejo
-          ? {
-              ...enEspejo,
-              ...u,
-              estado_verificacion: u.estado_verificacion || enEspejo.estado_verificacion,
-            }
-          : u;
-
-        combinados.set(fusionado.id, fusionado);
-        USUARIOS_MEMORIA_FALLBACK.set(fusionado.id, fusionado);
-      }
-    } else if (error && error.message.includes('estado_verificacion')) {
-      const { data: dataBasica, error: errBasico } = await supabase
-        .from('usuarios')
-        .select('*');
-
-      if (!errBasico && dataBasica && dataBasica.length > 0) {
-        for (const fila of dataBasica as Record<string, unknown>[]) {
-          const u = mapearFilaAUsuarioV5(fila);
-          if (!esCorreoDiagnosticoTemporal(u.email)) {
-            combinados.set(u.id, u);
-            USUARIOS_MEMORIA_FALLBACK.set(u.id, u);
-          }
-        }
-      }
-    }
-  } catch {
-    // Usar fallback en memoria si falla la red
+  if (filtroEstado !== 'todos') {
+    query = query.eq('estado_verificacion', filtroEstado);
   }
 
-  // 3. Incluir usuarios reales registrados en la sesión local (excluyendo semillas demo si ya hay datos reales)
-  const hayUsuariosReales = combinados.size > 0;
-  for (const [id, u] of USUARIOS_MEMORIA_FALLBACK.entries()) {
-    if (esCorreoDiagnosticoTemporal(u.email)) continue;
-    if (hayUsuariosReales && IDS_SEMILLA_DEMO.has(id)) continue;
-    if (!combinados.has(id)) {
-      combinados.set(id, u);
-    }
+  const { data, error } = await query;
+
+  if (error) {
+    logger.error({
+      flow: 'admin_verification',
+      action: 'listar_usuarios_verificacion',
+      actorRole: 'admin',
+      status: 'error',
+      error,
+      errorCode: 'ADMIN_LIST_FAILED',
+    });
+    throw new Error(
+      'No se pudo consultar la lista de solicitudes en Supabase. Verifica tu conexión y permisos de administrador.'
+    );
   }
 
-  const ordenados = ordenarUsuariosParaAdmin(Array.from(combinados.values()));
+  const mapeados = ((data ?? []) as Record<string, unknown>[]).map((fila) => {
+    const u = mapearFilaAUsuarioV5(fila);
+    USUARIOS_CACHE_SESION.set(u.id, u);
+    return u;
+  });
 
-  if (filtroEstado === 'todos') {
-    return ordenados;
-  }
+  const termino = (opciones?.busqueda || '').trim().toLowerCase();
+  const filtrados = termino
+    ? mapeados.filter(
+        (u) =>
+          u.nombre_completo.toLowerCase().includes(termino) ||
+          u.email.toLowerCase().includes(termino) ||
+          u.cedula_identidad.toLowerCase().includes(termino) ||
+          (u.nombre_representante || '').toLowerCase().includes(termino)
+      )
+    : mapeados;
 
-  return ordenados.filter((u) => u.estado_verificacion === filtroEstado);
+  return ordenarUsuariosParaAdmin(filtrados);
 }
 
 /**
- * Actualiza el estado de verificación de un usuario en Supabase (`public.usuarios`)
- * y sincroniza el resultado en el espejo de nube y en la caché en memoria.
+ * Actualiza `estado_verificacion` directamente en PostgreSQL (`public.usuarios`).
+ * Propaga cualquier error de permisos RLS o red sin simular éxito local (SEG-02 / ROB-02).
  */
 export async function actualizarEstadoVerificacion(
   userId: string,
@@ -481,7 +185,8 @@ export async function actualizarEstadoVerificacion(
 ): Promise<Usuario> {
   const correlationId = createCorrelationId('adm');
   const startedAt = Date.now();
-  if (!userId) {
+
+  if (!userId || !esIdentificadorSeguro(userId)) {
     const err = new Error('El identificador del usuario (userId) es obligatorio.');
     logger.warn({
       flow: 'admin_verification',
@@ -496,142 +201,60 @@ export async function actualizarEstadoVerificacion(
     throw err;
   }
 
-  const existenteCache =
-    USUARIOS_MEMORIA_FALLBACK.get(userId) ??
-    (await obtenerUsuarioDeEspejoNube(userId));
+  const { data, error } = await supabase
+    .from('usuarios')
+    .update({ estado_verificacion: nuevoEstado })
+    .eq('id', userId)
+    .select('*')
+    .single();
 
-  try {
-    await asegurarRolAdminEnBaseDeDatos();
-
-    const rolNormalizado = existenteCache
-      ? normalizarRolV5(existenteCache.rol_v5 || existenteCache.rol, existenteCache.email)
-      : undefined;
-
-    const camposUpdate: Record<string, unknown> = {
-      estado_verificacion: nuevoEstado,
-    };
-    if (rolNormalizado === 'docente' || rolNormalizado === 'estudiante') {
-      camposUpdate.rol = rolNormalizado;
-    }
-
-    const { data, error } = await supabase
-      .from('usuarios')
-      .update(camposUpdate)
-      .eq('id', userId)
-      .select('*')
-      .single();
-
-    if (!error && data) {
-      const actualizado = mapearFilaAUsuarioV5({
-        ...(data as Record<string, unknown>),
-        estado_verificacion: nuevoEstado,
-      });
-      USUARIOS_MEMORIA_FALLBACK.set(actualizado.id, actualizado);
-      await guardarUsuarioEnEspejoNube(actualizado);
-
-      // Si es un docente aprobado/suspendido, sincronizar también su ficha en perfiles_profesores
-      if (actualizado.rol_v5 === 'docente') {
-        const area = actualizado.area_docente || 'Oboe Sinfónico';
-        await supabase
-          .from('perfiles_profesores')
-          .upsert(
-            [
-              {
-                user_id: actualizado.id,
-                bio: `Docente acreditado por el comité académico de Fundaoboe en la cátedra de ${area}.`,
-                area_principal: area,
-                areas_certificadas: [area],
-                instrumentos: [area],
-                modalidades: ['online_en_vivo'],
-                verificado_fundaoboe: nuevoEstado === 'verificado',
-                nivel_docente: 'Docente Certificado • Aval Fundaoboe',
-              },
-            ],
-            { onConflict: 'user_id' }
-          );
-      }
-
-      logger.info({
-        flow: 'admin_verification',
-        action: 'actualizar_estado_verificacion',
-        correlationId,
-        actorRole: 'admin',
-        status: 'ok',
-        durationMs: Date.now() - startedAt,
-        metadata: { targetUserId: userId, nuevoEstado, source: 'supabase' },
-      });
-      return actualizado;
-    }
-
-    // Si la fila aún no existía en public.usuarios pero el admin la está aprobando, hacer upsert directo
-    if (existenteCache) {
-      const rolTarget = normalizarRolV5(
-        existenteCache.rol_v5 || existenteCache.rol,
-        existenteCache.email
-      );
-      const { data: upsertedData, error: upsertErr } = await supabase
-        .from('usuarios')
-        .upsert(
-          [
-            {
-              id: userId,
-              email: existenteCache.email,
-              nombre_completo: existenteCache.nombre_completo,
-              rol: rolTarget,
-              estado_verificacion: nuevoEstado,
-              tipo_estudiante: existenteCache.tipo_estudiante ?? null,
-              cedula_identidad: existenteCache.cedula_identidad || null,
-              telefono: existenteCache.telefono ?? null,
-              es_menor: Boolean(existenteCache.es_menor),
-              nombre_representante: existenteCache.nombre_representante ?? null,
-              cedula_representante: existenteCache.cedula_representante ?? null,
-              area_docente: existenteCache.area_docente ?? null,
-            },
-          ],
-          { onConflict: 'id' }
-        )
-        .select('*')
-        .single();
-
-      if (!upsertErr && upsertedData) {
-        const actualizado = mapearFilaAUsuarioV5({
-          ...(upsertedData as Record<string, unknown>),
-          estado_verificacion: nuevoEstado,
-        });
-        USUARIOS_MEMORIA_FALLBACK.set(actualizado.id, actualizado);
-        await guardarUsuarioEnEspejoNube(actualizado);
-        logger.info({
-          flow: 'admin_verification',
-          action: 'actualizar_estado_verificacion',
-          correlationId,
-          actorRole: 'admin',
-          status: 'ok',
-          durationMs: Date.now() - startedAt,
-          metadata: { targetUserId: userId, nuevoEstado, source: 'supabase_upsert' },
-        });
-        return actualizado;
-      }
-    }
-  } catch {
-    // Continuar con actualización en espejo y caché local si falla la conexión
+  if (error || !data) {
+    const err = new Error(
+      'No se pudo actualizar el estado del usuario en Supabase. Verifica tu sesión de administrador e intenta de nuevo.'
+    );
+    logger.error({
+      flow: 'admin_verification',
+      action: 'actualizar_estado_verificacion',
+      correlationId,
+      actorRole: 'admin',
+      status: 'error',
+      durationMs: Date.now() - startedAt,
+      metadata: { targetUserId: userId, nuevoEstado },
+      error: error || err,
+      errorCode: 'ADMIN_UPDATE_FAILED',
+    });
+    throw err;
   }
 
-  const respaldo: Usuario = existenteCache
-    ? { ...existenteCache, estado_verificacion: nuevoEstado }
-    : {
-        id: userId,
-        email: 'usuario@atril.org',
-        rol: 'estudiante',
-        rol_v5: 'estudiante',
-        estado_verificacion: nuevoEstado,
-        cedula_identidad: 'No especificada',
-        nombre_completo: 'Usuario ATRIL',
-        telefono: null,
-        created_at: new Date().toISOString(),
-      };
+  const actualizado = mapearFilaAUsuarioV5({
+    ...(data as Record<string, unknown>),
+    estado_verificacion: nuevoEstado,
+  });
+  USUARIOS_CACHE_SESION.set(actualizado.id, actualizado);
 
-  USUARIOS_MEMORIA_FALLBACK.set(userId, respaldo);
-  await guardarUsuarioEnEspejoNube(respaldo);
+  // Sincronizar ficha pública 100 % online del docente en perfiles_profesores
+  if (actualizado.rol_v5 === 'docente') {
+    const area = actualizado.area_docente || 'Oboe Sinfónico';
+    await supabase
+      .from('perfiles_profesores')
+      .upsert(
+        [
+          {
+            user_id: actualizado.id,
+            nombre_publico: actualizado.nombre_completo,
+            bio: `Docente acreditado por el comité académico de Fundaoboe en la cátedra de ${area}.`,
+            area_principal: area,
+            areas_certificadas: [area],
+            instrumentos: [area],
+            modalidades: ['online_en_vivo'],
+            verificado_fundaoboe: nuevoEstado === 'verificado',
+            nivel_docente: 'Docente Certificado • Aval Fundaoboe',
+          },
+        ],
+        { onConflict: 'user_id' }
+      );
+  }
+
   logger.info({
     flow: 'admin_verification',
     action: 'actualizar_estado_verificacion',
@@ -639,23 +262,15 @@ export async function actualizarEstadoVerificacion(
     actorRole: 'admin',
     status: 'ok',
     durationMs: Date.now() - startedAt,
-    metadata: { targetUserId: userId, nuevoEstado, source: 'cache_fallback' },
+    metadata: { targetUserId: userId, nuevoEstado, source: 'supabase' },
   });
-  return respaldo;
+  return actualizado;
 }
 
-/**
- * Aprueba la cuenta de un estudiante o docente (`estado_verificacion = 'verificado'`),
- * habilitando su acceso a contacto y mensajería directa.
- */
 export async function aprobarUsuario(userId: string): Promise<Usuario> {
   return actualizarEstadoVerificacion(userId, 'verificado');
 }
 
-/**
- * Suspende la cuenta de un usuario (`estado_verificacion = 'suspendido'`),
- * revocando su acceso operativo en la plataforma.
- */
 export async function suspenderUsuario(userId: string): Promise<Usuario> {
   return actualizarEstadoVerificacion(userId, 'suspendido');
 }

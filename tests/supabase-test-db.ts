@@ -38,9 +38,13 @@ class SupabaseTestDatabase {
         {
           id: 'prof-verificado-01',
           user_id: '99999999-9999-9999-9999-999999999999',
+          nombre_publico: 'Mtro. José Gregorio Sanabria',
           bio: 'Solista principal y formador titular Fundaoboe.',
+          area_principal: 'Oboe Sinfónico',
+          areas_certificadas: ['Oboe Sinfónico', 'Lenguaje Musical'],
           instrumentos: ['Oboe Sinfónico', 'Lenguaje Musical'],
-          modalidades: ['presencial_caracas', 'online_en_vivo', 'hibrido'],
+          modalidades: ['online_en_vivo'],
+          nivel_docente: 'Maestro Titular • Solista Fundaoboe',
           verificado_fundaoboe: true,
           usuarios: {
             id: '99999999-9999-9999-9999-999999999999',
@@ -53,7 +57,10 @@ class SupabaseTestDatabase {
         {
           id: 'prof-no-verificado-02',
           user_id: '11111111-2222-3333-4444-555555555555',
+          nombre_publico: 'Prof. No Verificado',
           bio: 'Docente en proceso de revisión.',
+          area_principal: 'Guitarra Clásica',
+          areas_certificadas: ['Guitarra Clásica'],
           instrumentos: ['Guitarra Clásica'],
           modalidades: ['online_en_vivo'],
           verificado_fundaoboe: false,
@@ -83,6 +90,7 @@ class QueryBuilder {
   private orderField: string | null = null;
   private orderAsc = true;
   private selectedColumns = '*';
+  private rangeBounds: [number, number] | null = null;
 
   constructor(table: string) {
     this.table = table;
@@ -124,6 +132,17 @@ class QueryBuilder {
     return this;
   }
 
+  in(col: string, vals: unknown[]) {
+    const allowed = new Set(vals);
+    this.filters.push((r) => allowed.has(r[col]));
+    return this;
+  }
+
+  range(from: number, to: number) {
+    this.rangeBounds = [from, to];
+    return this;
+  }
+
   or(expr: string) {
     const parts = expr.split(',').map((p) => p.trim());
     this.filters.push((r) =>
@@ -147,9 +166,13 @@ class QueryBuilder {
       return {
         id: row.id,
         user_id: row.user_id,
+        nombre_publico: row.nombre_publico,
         bio: row.bio,
+        area_principal: row.area_principal,
+        areas_certificadas: row.areas_certificadas,
         instrumentos: row.instrumentos,
         modalidades: row.modalidades,
+        nivel_docente: row.nivel_docente,
         verificado_fundaoboe: row.verificado_fundaoboe,
         usuarios: u ? { id: u.id, nombre_completo: u.nombre_completo } : null,
       };
@@ -273,6 +296,9 @@ class QueryBuilder {
         return asc ? va.localeCompare(vb) : vb.localeCompare(va);
       });
     }
+    if (this.rangeBounds) {
+      filtered = filtered.slice(this.rangeBounds[0], this.rangeBounds[1] + 1);
+    }
     return { data: filtered, error: null };
   }
 
@@ -347,6 +373,16 @@ export const supabase = {
     async signOut() {
       testDb.currentSessionUser = null;
       return { error: null };
+    },
+
+    onAuthStateChange(_cb: (event: string, session: unknown) => void) {
+      return {
+        data: {
+          subscription: {
+            unsubscribe() {},
+          },
+        },
+      };
     },
   },
 

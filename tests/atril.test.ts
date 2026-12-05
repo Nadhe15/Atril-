@@ -11,10 +11,12 @@ import {
   listarUsuariosVerificacion,
   obtenerUsuarioDeCacheAdmin,
   sincronizarUsuarioEnCacheAdmin,
+  limpiarCacheAdmin,
 } from '../src/services/adminService';
 import {
   registrarUsuarioUnificado,
   iniciarSesionUnificado,
+  consultarEstadoVerificacionActual,
   getCurrentSessionUser,
   signOut,
   signUpStudent,
@@ -33,6 +35,7 @@ import {
   obtenerMensajes,
   enviarMensaje,
   suscribirMensajesConversacion,
+  limpiarCacheChat,
 } from '../src/services/chatService';
 import {
   validarEntradaResena,
@@ -42,80 +45,13 @@ import {
   obtenerResumenValoracionesMultiples,
   resetCacheResenasLocal,
 } from '../src/services/reviewService';
+import {
+  validarFormularioAuthV5,
+  formatearNombrePublicoResena,
+  esIdentificadorSeguro,
+} from '../src/lib/validation';
+import { sanitizeLogMetadata, emitStructuredLog } from '../src/lib/logger';
 import { testDb } from './supabase-test-db';
-
-/**
- * Función pura de validación de formulario de registro unificado v5.0
- * (espejo verificable de las reglas de negocio de AuthLandingScreen.tsx, incluyendo LOPNNA).
- */
-const REGEX_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-interface FormValidationInput {
-  modoAuth: 'login' | 'registro';
-  rolRegistro: 'estudiante' | 'docente';
-  esMenorEdad: boolean;
-  nombreCompleto: string;
-  cedula: string;
-  telefono: string;
-  email: string;
-  password: string;
-  areaDocente?: string;
-  nombreRepresentante?: string;
-  cedulaRepresentante?: string;
-}
-
-function validarFormularioAuthV5(input: FormValidationInput): {
-  esValido: boolean;
-  errores: Record<string, string>;
-} {
-  const errores: Record<string, string> = {};
-
-  if (input.modoAuth === 'registro') {
-    if (!input.nombreCompleto.trim() || input.nombreCompleto.trim().length < 3) {
-      errores.nombreCompleto = 'Ingresa nombre y apellido completos.';
-    }
-    if (!input.cedula.trim() || input.cedula.trim().length < 5) {
-      errores.cedula = 'Ingresa un número de cédula o documento válido.';
-    }
-    if (!input.telefono.trim() || input.telefono.trim().length < 7) {
-      errores.telefono = 'Ingresa un teléfono de contacto válido.';
-    }
-
-    if (input.rolRegistro === 'docente') {
-      if (!input.areaDocente || !input.areaDocente.trim()) {
-        errores.areaDocente = 'Selecciona o indica tu área o cátedra principal.';
-      }
-    } else if (input.esMenorEdad) {
-      if (
-        !input.nombreRepresentante ||
-        input.nombreRepresentante.trim().length < 3
-      ) {
-        errores.nombreRepresentante =
-          'Ingresa el nombre y apellido del padre o representante legal.';
-      }
-      if (
-        !input.cedulaRepresentante ||
-        input.cedulaRepresentante.trim().length < 5
-      ) {
-        errores.cedulaRepresentante =
-          'Ingresa la cédula de identidad del representante legal.';
-      }
-    }
-  }
-
-  if (!input.email.trim() || !REGEX_EMAIL.test(input.email.trim())) {
-    errores.email = 'Ingresa un correo electrónico válido (ej. usuario@correo.com).';
-  }
-
-  if (!input.password || input.password.length < 6) {
-    errores.password = 'La contraseña debe tener al menos 6 caracteres.';
-  }
-
-  return {
-    esValido: Object.keys(errores).length === 0,
-    errores,
-  };
-}
 
 describe('1. PRUEBAS UNITARIAS — ATRIL v5.0 (CU-001 a CU-013)', () => {
   beforeEach(() => {
@@ -145,7 +81,7 @@ describe('1. PRUEBAS UNITARIAS — ATRIL v5.0 (CU-001 a CU-013)', () => {
     assert.equal(normalizarEstadoVerificacion(undefined), 'pendiente');
   });
 
-  it('CU-003: validarFormularioAuthV5 valida límites exactos para estudiante adulto (3, 5, 7, 6 chars)', () => {
+  it('CU-003: validarFormularioAuthV5 valida límites exactos para estudiante adulto (3, 5, 7, 8 chars)', () => {
     const casoLimiteValido = validarFormularioAuthV5({
       modoAuth: 'registro',
       rolRegistro: 'estudiante',
@@ -154,7 +90,7 @@ describe('1. PRUEBAS UNITARIAS — ATRIL v5.0 (CU-001 a CU-013)', () => {
       cedula: '12345',
       telefono: '0412000',
       email: 'test.adulto@example.org',
-      password: '123456',
+      password: '12345678',
     });
     assert.equal(casoLimiteValido.esValido, true);
     assert.deepEqual(casoLimiteValido.errores, {});
@@ -167,7 +103,7 @@ describe('1. PRUEBAS UNITARIAS — ATRIL v5.0 (CU-001 a CU-013)', () => {
       cedula: '1234',
       telefono: '123456',
       email: 'correo-sin-arroba',
-      password: '12345',
+      password: '1234567',
     });
     assert.equal(casoInvalido.esValido, false);
     assert.ok(casoInvalido.errores.nombreCompleto);
@@ -262,10 +198,7 @@ describe('1. PRUEBAS UNITARIAS — ATRIL v5.0 (CU-001 a CU-013)', () => {
     const porOnline = await obtenerCatalogoDocentes({ modalidad: 'online_en_vivo' });
     assert.ok(porOnline.length >= 1);
     assert.ok(
-      porOnline.every(
-        (d) =>
-          d.modalidades.includes('online_en_vivo') || d.modalidades.includes('hibrido')
-      )
+      porOnline.every((d) => d.modalidades.includes('online_en_vivo'))
     );
 
     const inexistente = await obtenerCatalogoDocentes({ area: 'Trompeta Espacial 999' });
@@ -919,4 +852,74 @@ describe('5. RESEÑAS Y VALORACIONES POST-ACTIVIDAD — US-06 (CU-017, CI-011 y 
     assert.match(resenasPerfil[0].comentario, /respiración y afinación/);
   });
 });
+
+describe('6. AUDITORÍA DE SEGURIDAD Y ROBUSTEZ — SEG-01..07 y ROB-01..04', () => {
+  beforeEach(() => {
+    testDb.reset();
+    limpiarCacheAdmin();
+    limpiarCacheChat();
+    resetCacheResenasLocal();
+  });
+
+  it('SEG-01: normalizarRolV5 nunca eleva a admin por correo y solo confía en rol explícito', () => {
+    assert.equal(normalizarRolV5('estudiante'), 'estudiante');
+    assert.equal(normalizarRolV5(''), 'estudiante');
+    assert.equal(normalizarRolV5('admin'), 'admin');
+  });
+
+  it('SEG-05 y SEG-06: enmascara menores LOPNNA en reseñas, bloquea inyección en filtros y redacta arrays/errores', () => {
+    const publicoMenor = formatearNombrePublicoResena('Mateo Mendoza', true);
+    assert.doesNotMatch(publicoMenor, /Mateo/i);
+    assert.match(publicoMenor, /Estudiante Verificado/i);
+
+    assert.equal(esIdentificadorSeguro('99999999-9999-9999-9999-999999999999'), true);
+    assert.equal(esIdentificadorSeguro('id,rol.eq.admin'), false);
+
+    const metaLimpia = sanitizeLogMetadata({
+      lista: ['correo@ejemplo.com', 'V-28123456', '+58 412-5550192'],
+    });
+    const arr = metaLimpia?.lista as string[];
+    assert.equal(arr[0], '[REDACTED_EMAIL]');
+    assert.equal(arr[1], '[REDACTED_ID]');
+    assert.equal(arr[2], '[REDACTED_PHONE]');
+
+    const logEntry = emitStructuredLog({
+      level: 'error',
+      flow: 'audit',
+      action: 'test_error_redaction',
+      error: new Error('Fallo para usuario@dominio.com con V-12345678'),
+    });
+    assert.doesNotMatch(logEntry.error?.message || '', /usuario@dominio\.com/);
+    assert.doesNotMatch(logEntry.error?.message || '', /V-12345678/);
+  });
+
+  it('ROB-01 y ROB-04: cuenta suspendida prevalece sobre caché, signOut purga cachés y docente inexistente falla explícitamente', async () => {
+    const est = await registrarUsuarioUnificado({
+      nombreCompleto: 'Estudiante Suspensión',
+      cedula: 'V-29000111',
+      telefono: '+58 412-5550111',
+      email: 'susp.test@example.org',
+      password: 'Password2026!',
+      rol: 'estudiante',
+      esMenor: false,
+    });
+    await aprobarUsuario(est.id);
+    await suspenderUsuario(est.id);
+
+    const estadoActual = await consultarEstadoVerificacionActual({
+      ...est,
+      estado_verificacion: 'verificado',
+    });
+    assert.equal(estadoActual.estado_verificacion, 'suspendido');
+
+    await signOut();
+    assert.equal(obtenerUsuarioDeCacheAdmin(est.id), undefined);
+
+    await assert.rejects(
+      () => obtenerDocentePorId('profesor-que-no-existe'),
+      /No se encontró un perfil de docente verificado/
+    );
+  });
+});
+
 
