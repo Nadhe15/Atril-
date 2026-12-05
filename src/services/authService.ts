@@ -336,6 +336,8 @@ export async function iniciarSesionUnificado(
     const mensajeSeguro =
       msgLower.includes('email not confirmed') || codeError === 'email_not_confirmed'
         ? 'Debes confirmar tu correo electrónico antes de iniciar sesión. Revisa tu bandeja de entrada.'
+        : msgLower.includes('fetch') || msgLower.includes('network')
+        ? 'No se pudo conectar con Supabase. Verifica tu conexión o las variables reales del archivo .env.'
         : 'Correo o contraseña incorrectos. Verifica tus datos e intenta de nuevo.';
     const err = new Error(mensajeSeguro);
     logger.warn({

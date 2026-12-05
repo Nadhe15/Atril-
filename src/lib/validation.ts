@@ -81,8 +81,12 @@ export function validarFormularioAuthV5(input: FormValidationInput): {
     errores.email = 'Ingresa un correo electrónico válido (ej. usuario@correo.com).';
   }
 
-  if (!input.password || input.password.length < MIN_PASSWORD_LENGTH) {
-    errores.password = `La contraseña debe tener al menos ${MIN_PASSWORD_LENGTH} caracteres.`;
+  if (input.modoAuth === 'registro') {
+    if (!input.password || input.password.length < MIN_PASSWORD_LENGTH) {
+      errores.password = `La contraseña debe tener al menos ${MIN_PASSWORD_LENGTH} caracteres.`;
+    }
+  } else if (!input.password || !input.password.trim()) {
+    errores.password = 'Ingresa tu contraseña.';
   }
 
   return {
