@@ -254,16 +254,6 @@ export default function AuthLandingScreen({
                 <AppIcon name="music" size={18} color={THEME.gold} />
                 <Text style={styles.brandText}>ATRIL</Text>
               </View>
-              {onBackToSplash && (
-                <TouchableOpacity
-                  onPress={onBackToSplash}
-                  style={styles.splashBackBtn}
-                  accessibilityRole="button"
-                  accessibilityLabel="Volver a la portada"
-                >
-                  <Text style={styles.splashBackText}>Portada</Text>
-                </TouchableOpacity>
-              )}
             </View>
             <Text style={styles.bannerTitle}>Formación musical 100 % online</Text>
             <Text style={styles.bannerSub}>
@@ -863,15 +853,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     letterSpacing: 2,
-  },
-  splashBackBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-  },
-  splashBackText: {
-    color: THEME.surfaceSub,
-    fontSize: 12.5,
-    fontWeight: '600',
   },
   bannerTitle: {
     color: THEME.surface,
