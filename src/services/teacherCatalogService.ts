@@ -115,6 +115,7 @@ const DOCENTES_INSTITUCIONALES_FALLBACK: DocenteCatalogoItem[] = [
       },
     ],
     verificado_fundaoboe: true,
+    esDemo: true,
   },
   {
     id: 'ficha-prof-02',
@@ -130,6 +131,7 @@ const DOCENTES_INSTITUCIONALES_FALLBACK: DocenteCatalogoItem[] = [
     nivel_docente: 'Cátedra Superior • Aval Fundaoboe',
     muestrasMultimedia: [],
     verificado_fundaoboe: true,
+    esDemo: true,
   },
   {
     id: 'ficha-prof-03',
@@ -145,6 +147,7 @@ const DOCENTES_INSTITUCIONALES_FALLBACK: DocenteCatalogoItem[] = [
     nivel_docente: 'Concertista Titular • Cátedra de Cuerdas Pulsadas',
     muestrasMultimedia: [],
     verificado_fundaoboe: true,
+    esDemo: true,
   },
   {
     id: 'ficha-prof-04',
@@ -160,6 +163,7 @@ const DOCENTES_INSTITUCIONALES_FALLBACK: DocenteCatalogoItem[] = [
     nivel_docente: 'Formadora Orquestal • Cátedra de Violín',
     muestrasMultimedia: [],
     verificado_fundaoboe: true,
+    esDemo: true,
   },
   {
     id: 'ficha-prof-05',
@@ -175,6 +179,7 @@ const DOCENTES_INSTITUCIONALES_FALLBACK: DocenteCatalogoItem[] = [
     nivel_docente: 'Pedagoga Vocal Certificada • Aval Fundaoboe',
     muestrasMultimedia: [],
     verificado_fundaoboe: true,
+    esDemo: true,
   },
 ];
 
@@ -239,6 +244,7 @@ function mapearFilaADocenteCatalogo(row: PerfilProfesorJoinRow): DocenteCatalogo
       row.nivel_docente?.trim() || 'Docente Certificado • Aval Fundaoboe',
     muestrasMultimedia: sanitizarMuestrasMultimedia(row.muestras_multimedia),
     verificado_fundaoboe: Boolean(row.verificado_fundaoboe ?? true),
+    esDemo: false,
   };
 }
 

@@ -89,6 +89,8 @@ export interface DocenteCatalogoItem {
   nivel_docente: string;
   muestrasMultimedia: MuestraMultimediaArtista[];
   verificado_fundaoboe: boolean;
+  /** True solo cuando el perfil proviene del respaldo demostrativo (sin fila real en Supabase) */
+  esDemo?: boolean;
 }
 
 export interface ActualizarMuroArtistaInput {

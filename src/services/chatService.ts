@@ -145,8 +145,24 @@ export async function obtenerOCrearConversacion(
     }
   }
 
+  if (
+    errCode === '23503' ||
+    errMsg.includes('foreign key') ||
+    errMsg.includes('conversaciones_profesor_id_fkey')
+  ) {
+    throw new Error(
+      'Este perfil es de demostración y no tiene una cuenta docente real en Supabase. Registra y aprueba un profesor real para iniciar chat en vivo.'
+    );
+  }
+
+  if (errCode === '42501' || errMsg.includes('row-level security')) {
+    throw new Error(
+      'Permiso denegado al iniciar el chat. Verifica que tu cuenta esté aprobada y tu sesión activa.'
+    );
+  }
+
   throw new Error(
-    'No se pudo iniciar la conversación. Verifica que tu cuenta esté verificada y tengas conexión.'
+    'No se pudo iniciar la conversación en este momento. Verifica tu conexión e intenta de nuevo.'
   );
 }
 

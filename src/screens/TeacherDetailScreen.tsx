@@ -105,7 +105,11 @@ export default function TeacherDetailScreen({
         <View style={styles.topBadgeRow}>
           <View style={styles.verifiedBadge}>
             <AppIcon name="shield" size={13} color={THEME.gold} />
-            <Text style={styles.verifiedText}>Docente verificado · Fundaoboe</Text>
+            <Text style={styles.verifiedText}>
+              {docente.esDemo
+                ? 'Perfil de demostración · Fundaoboe'
+                : 'Docente verificado · Fundaoboe'}
+            </Text>
           </View>
           {resumenValoracion && resumenValoracion.totalResenas > 0 && (
             <View style={styles.ratingHeroPill}>
@@ -203,16 +207,26 @@ export default function TeacherDetailScreen({
           </View>
         ) : null}
 
-        <AppButton
-          label="Iniciar chat con el profesor"
-          variant="primary"
-          icon="chat"
-          fullWidth
-          loading={iniciandoChat}
-          loadingLabel="Abriendo conversación..."
-          onPress={handleIniciarChat}
-          style={{ marginTop: 14 }}
-        />
+        {docente.esDemo ? (
+          <View style={styles.demoNotice}>
+            <AppIcon name="info" size={15} color={THEME.warnText} />
+            <Text style={styles.demoNoticeText}>
+              Este es un perfil de demostración mientras se acreditan profesores reales en Supabase.
+              Para probar el chat en vivo, registra y aprueba una cuenta con rol Profesor.
+            </Text>
+          </View>
+        ) : (
+          <AppButton
+            label="Iniciar chat con el profesor"
+            variant="primary"
+            icon="chat"
+            fullWidth
+            loading={iniciandoChat}
+            loadingLabel="Abriendo conversación..."
+            onPress={handleIniciarChat}
+            style={{ marginTop: 14 }}
+          />
+        )}
       </View>
 
       {/* Muro Público del Artista: Trayectoria y Muestras Multimedia */}
@@ -433,5 +447,21 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     color: THEME.dangerText,
+  },
+  demoNotice: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    backgroundColor: THEME.warnTint,
+    borderRadius: RADII.md,
+    padding: 12,
+    marginTop: 14,
+  },
+  demoNoticeText: {
+    flex: 1,
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: THEME.warnText,
+    lineHeight: 18,
   },
 });

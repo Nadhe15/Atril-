@@ -1217,6 +1217,17 @@ describe('8. SELECTOR DE PAÍS TELEFÓNICO Y SEGUIMIENTO DE PROFESORES — CU-01
     assert.equal(activaDespues, null);
     assert.equal(obtenerUsuarioDeCacheAdmin(est.id), undefined);
   });
+
+  it('CU-022: perfiles de respaldo se marcan explícitamente con esDemo=true y docentes reales de BD con esDemo=false', async () => {
+    const reales = await obtenerCatalogoDocentes();
+    assert.ok(reales.length >= 1);
+    assert.equal(reales[0].esDemo, false);
+
+    testDb.tables.perfiles_profesores = [];
+    const demos = await obtenerCatalogoDocentes();
+    assert.ok(demos.length >= 1);
+    assert.equal(demos.every((d) => d.esDemo === true), true);
+  });
 });
 
 

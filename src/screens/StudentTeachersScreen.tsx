@@ -252,8 +252,19 @@ export default function StudentTeachersScreen({
 
                 <View style={styles.cardFooter}>
                   <View style={styles.onlineTag}>
-                    <AppIcon name="shield" size={13} color={THEME.success} />
-                    <Text style={styles.onlineTagText}>Verificado Fundaoboe</Text>
+                    <AppIcon
+                      name={doc.esDemo ? 'info' : 'shield'}
+                      size={13}
+                      color={doc.esDemo ? THEME.warnText : THEME.success}
+                    />
+                    <Text
+                      style={[
+                        styles.onlineTagText,
+                        doc.esDemo && { color: THEME.warnText },
+                      ]}
+                    >
+                      {doc.esDemo ? 'Perfil de muestra' : 'Verificado Fundaoboe'}
+                    </Text>
                   </View>
                   <Text style={styles.viewMoreText}>Ver ficha →</Text>
                 </View>
