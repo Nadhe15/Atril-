@@ -25,7 +25,11 @@ import { limpiarCacheChat } from './chatService';
 import { resetCacheResenasLocal } from './reviewService';
 import { limpiarCacheSeguidos } from './followService';
 import { createCorrelationId, logger } from '../lib/logger';
-import { validarFormularioAuthV5 } from '../lib/validation';
+import {
+  MIN_PASSWORD_LENGTH,
+  validarFormularioAuthV5,
+  validarFortalezaContrasena,
+} from '../lib/validation';
 
 export type { TipoEstudiante };
 
@@ -536,8 +540,12 @@ export async function cambiarContrasenaActual(
   const correlationId = createCorrelationId('pwd');
   const startedAt = Date.now();
 
-  if (!nuevaContrasena || nuevaContrasena.length < 8) {
-    throw new Error('La nueva contraseña debe tener al menos 8 caracteres.');
+  const checkPwd = validarFortalezaContrasena(nuevaContrasena);
+  if (!checkPwd.esValida) {
+    throw new Error(
+      checkPwd.error ||
+        `La nueva contraseña debe tener al menos ${MIN_PASSWORD_LENGTH} caracteres con letras y números.`
+    );
   }
   if (nuevaContrasena !== confirmarContrasena) {
     throw new Error('Las contraseñas no coinciden. Verifica ambos campos.');

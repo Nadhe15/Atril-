@@ -227,6 +227,58 @@ export interface FormValidationInput {
   aceptoTerminos?: boolean;
 }
 
+const CONTRASENAS_COMUNES_BLOQUEADAS = new Set([
+  '12345678',
+  '123456789',
+  '1234567890',
+  '00000000',
+  '11111111',
+  'password',
+  'password1',
+  'password123',
+  'qwerty123',
+  'abc12345',
+  'admin123',
+  'atril123',
+  'atril2026',
+  'fundaoboe1',
+  'fundaoboe123',
+  'contrasena1',
+  'clave123',
+]);
+
+/**
+ * Valida fortaleza mínima de contraseñas nuevas (registro y cambio de contraseña — Punto #13):
+ * - Al menos 8 caracteres
+ * - Al menos una letra y un número
+ * - No puede pertenecer a la lista de contraseñas comunes o predecibles
+ */
+export function validarFortalezaContrasena(password?: string | null): {
+  esValida: boolean;
+  error?: string;
+} {
+  const pwd = typeof password === 'string' ? password : '';
+  if (pwd.length < MIN_PASSWORD_LENGTH) {
+    return {
+      esValida: false,
+      error: `La contraseña debe tener al menos ${MIN_PASSWORD_LENGTH} caracteres.`,
+    };
+  }
+  if (!/[A-Za-zÁÉÍÓÚáéíóúÑñ]/.test(pwd) || !/\d/.test(pwd)) {
+    return {
+      esValida: false,
+      error: 'La contraseña debe combinar al menos una letra y un número.',
+    };
+  }
+  if (CONTRASENAS_COMUNES_BLOQUEADAS.has(pwd.trim().toLowerCase())) {
+    return {
+      esValida: false,
+      error: 'Esa contraseña es muy común y fácil de adivinar. Elige una más segura.',
+    };
+  }
+  return { esValida: true };
+}
+
 export function esUuidValido(valor?: string | null): boolean {
   return typeof valor === 'string' && REGEX_UUID.test(valor.trim());
 }
@@ -281,8 +333,9 @@ export function validarFormularioAuthV5(input: FormValidationInput): {
   }
 
   if (input.modoAuth === 'registro') {
-    if (!input.password || input.password.length < MIN_PASSWORD_LENGTH) {
-      errores.password = `La contraseña debe tener al menos ${MIN_PASSWORD_LENGTH} caracteres.`;
+    const checkPwd = validarFortalezaContrasena(input.password);
+    if (!checkPwd.esValida && checkPwd.error) {
+      errores.password = checkPwd.error;
     }
   } else if (!input.password || !input.password.trim()) {
     errores.password = 'Ingresa tu contraseña.';

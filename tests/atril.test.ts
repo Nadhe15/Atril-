@@ -51,6 +51,7 @@ import {
 } from '../src/services/reviewService';
 import {
   validarFormularioAuthV5,
+  validarFortalezaContrasena,
   formatearNombrePublicoResena,
   esIdentificadorSeguro,
   validarUrlMuestraMultimedia,
@@ -112,7 +113,7 @@ describe('1. PRUEBAS UNITARIAS — ATRIL v5.0 (CU-001 a CU-013)', () => {
       cedula: '12345',
       telefono: '0412000',
       email: 'test.adulto@example.org',
-      password: '12345678',
+      password: 'Oboe2026',
     });
     assert.equal(casoLimiteValido.esValido, true);
     assert.deepEqual(casoLimiteValido.errores, {});
@@ -1183,6 +1184,15 @@ describe('8. SELECTOR DE PAÍS TELEFÓNICO Y SEGUIMIENTO DE PROFESORES — CU-01
       'PasswordNueva2!'
     );
     assert.equal(reingreso.email, 'clave.test@example.org');
+  });
+
+  it('CU-021: validarFortalezaContrasena bloquea claves débiles, solo números, solo letras y contraseñas comunes (#13)', () => {
+    assert.equal(validarFortalezaContrasena('1234567').esValida, false);
+    assert.equal(validarFortalezaContrasena('12345678').esValida, false);
+    assert.equal(validarFortalezaContrasena('soloLetras').esValida, false);
+    assert.equal(validarFortalezaContrasena('password123').esValida, false);
+    assert.equal(validarFortalezaContrasena('atril123').esValida, false);
+    assert.equal(validarFortalezaContrasena('Oboe2026!').esValida, true);
   });
 });
 

@@ -8,7 +8,7 @@ import React, { useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import THEME, { LAYOUT, RADII, SHADOWS } from '../constants/theme';
 import { cambiarContrasenaActual } from '../services/authService';
-import { MIN_PASSWORD_LENGTH } from '../lib/validation';
+import { validarFortalezaContrasena } from '../lib/validation';
 import AppButton from './AppButton';
 import AppIcon from './AppIcon';
 import FormInput from './FormInput';
@@ -27,8 +27,9 @@ export default function ChangePasswordCard() {
     setErrorMsg(null);
     setActualizadaOk(false);
 
-    if (nuevaClave.length < MIN_PASSWORD_LENGTH) {
-      setErrorMsg(`La nueva contraseña debe tener al menos ${MIN_PASSWORD_LENGTH} caracteres.`);
+    const checkPwd = validarFortalezaContrasena(nuevaClave);
+    if (!checkPwd.esValida) {
+      setErrorMsg(checkPwd.error || 'Elige una contraseña más segura.');
       return;
     }
     if (nuevaClave !== confirmarClave) {
@@ -81,8 +82,8 @@ export default function ChangePasswordCard() {
         <View style={styles.form}>
           <FormInput
             label="Nueva contraseña"
-            placeholder="Mínimo 8 caracteres"
-            helperText="Usa letras y números para mayor seguridad."
+            placeholder="Ej. Oboe2026!"
+            helperText="Mínimo 8 caracteres combinando letras y números (evita claves comunes)."
             value={nuevaClave}
             onChangeText={(t) => {
               setNuevaClave(t);
