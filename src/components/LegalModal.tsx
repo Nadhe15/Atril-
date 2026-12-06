@@ -93,25 +93,20 @@ export default function LegalModal({
 
             {initialSection === 'borrado' && (
               <View style={styles.section}>
-                <Text style={styles.heading}>Derecho a borrar tus datos</Text>
+                <Text style={styles.heading}>Eliminar cuenta</Text>
                 <Text style={styles.body}>
-                  Puedes solicitar en cualquier momento la eliminación definitiva de tu cuenta, tu
-                  perfil, historial de mensajes y datos del representante legal enviando un correo
-                  desde tu dirección registrada a:
-                </Text>
-                <Text style={styles.highlight} selectable>
-                  acreditacion@fundaoboe.org.ve
-                </Text>
-                <Text style={styles.body}>
-                  Indica el asunto «Solicitud de eliminación de datos ATRIL». El comité de Fundaoboe
-                  procesará la baja y confirmación de borrado de forma directa en Supabase.
+                  Para eliminar tu cuenta, escríbenos desde tu correo registrado a{' '}
+                  <Text style={styles.inlineEmail} selectable>
+                    acreditacion@fundaoboe.org.ve
+                  </Text>
+                  . Tu cuenta se eliminará en un par de días.
                 </Text>
                 <AppButton
-                  label="Enviar solicitud por correo"
+                  label="Solicitar eliminación"
                   variant="secondary"
                   icon="mail"
                   onPress={abrirCorreoBorrado}
-                  style={{ marginTop: 8 }}
+                  style={{ marginTop: 6 }}
                 />
               </View>
             )}
@@ -166,12 +161,8 @@ const styles = StyleSheet.create({
     color: THEME.textBody,
     lineHeight: 20,
   },
-  highlight: {
-    fontSize: 14,
+  inlineEmail: {
     fontWeight: '700',
     color: THEME.navy,
-    backgroundColor: THEME.surfaceSub,
-    padding: 10,
-    borderRadius: RADII.sm,
   },
 });

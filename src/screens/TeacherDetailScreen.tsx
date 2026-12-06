@@ -124,7 +124,6 @@ export default function TeacherDetailScreen({
           <View style={{ flex: 1 }}>
             <Text style={styles.teacherName}>{docente.nombre}</Text>
             <Text style={styles.teacherLevel}>{docente.nivel_docente}</Text>
-            <Text style={styles.modalityText}>Modalidad: 100 % online en vivo</Text>
           </View>
         </View>
 

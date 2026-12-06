@@ -738,7 +738,7 @@ export default function AuthLandingScreen({
                     {artistaMuroActivo.nivel_docente}
                   </Text>
                   <Text style={styles.publicWallModality}>
-                    {artistaMuroActivo.areaPrincipal} · Modalidad 100 % online
+                    Cátedra: {artistaMuroActivo.areaPrincipal}
                   </Text>
                 </View>
 
@@ -826,7 +826,7 @@ export default function AuthLandingScreen({
                           <View style={{ flex: 1 }}>
                             <Text style={styles.publicTeacherName}>{d.nombre}</Text>
                             <Text style={styles.publicTeacherArea}>
-                              {d.areaPrincipal} · 100 % online
+                              {d.areaPrincipal}
                               {totalMuestras > 0
                                 ? ` · ${totalMuestras} muestra${totalMuestras === 1 ? '' : 's'}`
                                 : ''}

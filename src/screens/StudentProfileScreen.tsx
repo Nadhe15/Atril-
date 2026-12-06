@@ -14,6 +14,7 @@ import { obtenerCatalogoDocentes } from '../services/teacherCatalogService';
 import { DocenteCatalogoItem } from '../types/atril.types';
 import AppButton from '../components/AppButton';
 import AppIcon from '../components/AppIcon';
+import ChangePasswordCard from '../components/ChangePasswordCard';
 
 export interface StudentProfileScreenProps {
   usuario: PerfilUsuarioAtril;
@@ -65,8 +66,8 @@ export default function StudentProfileScreen({
         <Text style={styles.name}>{usuario.nombre_completo}</Text>
         <Text style={styles.subText}>
           {usuario.es_menor
-            ? 'Cuenta menor de edad tutelada (LOPNNA) · Formación 100 % online'
-            : 'Estudiante adulto · Formación musical 100 % online'}
+            ? 'Cuenta menor de edad tutelada (LOPNNA)'
+            : 'Estudiante acreditado · Fundaoboe'}
         </Text>
       </View>
 
@@ -104,7 +105,7 @@ export default function StudentProfileScreen({
                   accessibilityLabel={`Abrir muro de ${doc.nombre}`}
                 >
                   <Text style={styles.followName}>{doc.nombre}</Text>
-                  <Text style={styles.followArea}>{doc.areaPrincipal} · 100 % online</Text>
+                  <Text style={styles.followArea}>{doc.areaPrincipal}</Text>
                 </TouchableOpacity>
                 <AppButton
                   label="Ver muro"
@@ -177,7 +178,7 @@ export default function StudentProfileScreen({
         </Text>
 
         <AppButton
-          label="Privacidad y borrado de datos"
+          label="Eliminar cuenta y privacidad"
           variant="secondary"
           icon="shield"
           fullWidth
@@ -185,6 +186,8 @@ export default function StudentProfileScreen({
           style={{ marginTop: 12 }}
         />
       </View>
+
+      <ChangePasswordCard />
     </View>
   );
 }

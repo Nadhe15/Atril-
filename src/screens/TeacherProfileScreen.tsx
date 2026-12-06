@@ -19,6 +19,7 @@ import TeacherReviewsSection from '../components/TeacherReviewsSection';
 import ArtistMediaWall from '../components/ArtistMediaWall';
 import AppButton from '../components/AppButton';
 import AppIcon from '../components/AppIcon';
+import ChangePasswordCard from '../components/ChangePasswordCard';
 import ConfirmModal from '../components/ConfirmModal';
 import FormInput from '../components/FormInput';
 import SkeletonCardList from '../components/SkeletonLoader';
@@ -247,7 +248,7 @@ export default function TeacherProfileScreen({
         <Text style={styles.teacherName}>{usuario.nombre_completo}</Text>
         <Text style={styles.teacherLevel}>{nivelCredencial}</Text>
         <Text style={styles.modalityBadge}>
-          Modalidad 100 % online · {muestras.length} muestra{muestras.length === 1 ? '' : 's'} en tu muro
+          {muestras.length} muestra{muestras.length === 1 ? '' : 's'} en tu muro público
         </Text>
       </View>
 
@@ -290,7 +291,7 @@ export default function TeacherProfileScreen({
             <FormInput
               label={`Biografía y enfoque pedagógico (${bio.length}/${MAX_BIO_LENGTH})`}
               placeholder="Ej. Especialista en técnica de embocadura, repertorio sinfónico y formación online..."
-              helperText="Describe cómo trabajas tus clases 100 % online (mínimo 20 caracteres)."
+              helperText="Describe cómo trabajas tus clases y tu enfoque pedagógico (mínimo 20 caracteres)."
               value={bio}
               onChangeText={(t) => {
                 setBio(t.slice(0, MAX_BIO_LENGTH));
@@ -521,6 +522,10 @@ export default function TeacherProfileScreen({
         <Text style={styles.privacyHint}>
           Estos datos son privados y nunca se muestran en tu Muro Público del Artista.
         </Text>
+      </View>
+
+      <View style={{ marginTop: 14 }}>
+        <ChangePasswordCard />
       </View>
 
       <TeacherReviewsSection

@@ -379,6 +379,23 @@ export const supabase = {
       return { error: null };
     },
 
+    async updateUser({ password }: { password?: string }) {
+      if (!testDb.currentSessionUser) {
+        return { data: { user: null }, error: { message: 'Auth session missing' } };
+      }
+      if (password) {
+        if (testDb.currentSessionUser.password === password) {
+          return {
+            data: { user: null },
+            error: { message: 'New password should be different from the old password.' },
+          };
+        }
+        testDb.currentSessionUser.password = password;
+        testDb.authUsers.set(testDb.currentSessionUser.email, testDb.currentSessionUser);
+      }
+      return { data: { user: testDb.currentSessionUser }, error: null };
+    },
+
     onAuthStateChange(_cb: (event: string, session: unknown) => void) {
       return {
         data: {

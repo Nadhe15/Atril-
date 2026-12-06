@@ -525,6 +525,57 @@ export async function signOut(): Promise<void> {
   }
 }
 
+/**
+ * Permite al usuario autenticado cambiar su propia contraseña desde Mi Perfil.
+ * Exige mínimo 8 caracteres y confirmación coincidente; jamás registra la contraseña en logs.
+ */
+export async function cambiarContrasenaActual(
+  nuevaContrasena: string,
+  confirmarContrasena: string
+): Promise<void> {
+  const correlationId = createCorrelationId('pwd');
+  const startedAt = Date.now();
+
+  if (!nuevaContrasena || nuevaContrasena.length < 8) {
+    throw new Error('La nueva contraseña debe tener al menos 8 caracteres.');
+  }
+  if (nuevaContrasena !== confirmarContrasena) {
+    throw new Error('Las contraseñas no coinciden. Verifica ambos campos.');
+  }
+
+  const { error } = await supabase.auth.updateUser({
+    password: nuevaContrasena,
+  });
+
+  if (error) {
+    const msgLower = (error.message || '').toLowerCase();
+    const mensajeSeguro =
+      msgLower.includes('same password') || msgLower.includes('different from the old')
+        ? 'La nueva contraseña debe ser diferente a tu contraseña actual.'
+        : msgLower.includes('fetch') || msgLower.includes('network')
+        ? 'No se pudo conectar con Supabase. Verifica tu conexión e intenta de nuevo.'
+        : 'No se pudo actualizar tu contraseña. Verifica tu sesión e intenta nuevamente.';
+    logger.error({
+      flow: 'auth_password_change',
+      action: 'cambiar_contrasena_actual',
+      correlationId,
+      status: 'error',
+      durationMs: Date.now() - startedAt,
+      error,
+      errorCode: 'AUTH_PASSWORD_UPDATE_FAILED',
+    });
+    throw new Error(mensajeSeguro);
+  }
+
+  logger.info({
+    flow: 'auth_password_change',
+    action: 'cambiar_contrasena_actual',
+    correlationId,
+    status: 'ok',
+    durationMs: Date.now() - startedAt,
+  });
+}
+
 export async function registrarUsuarioConRol(
   input: RegistroUsuarioInput
 ): Promise<Usuario> {

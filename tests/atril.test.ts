@@ -19,6 +19,7 @@ import {
   consultarEstadoVerificacionActual,
   getCurrentSessionUser,
   signOut,
+  cambiarContrasenaActual,
   signUpStudent,
   signInStudent,
   registrarUsuarioConRol,
@@ -1148,6 +1149,40 @@ describe('8. SELECTOR DE PAÍS TELEFÓNICO Y SEGUIMIENTO DE PROFESORES — CU-01
 
     const listaFinal = await listarProfesoresSeguidos(alumnoId);
     assert.deepEqual(listaFinal, [prof2]);
+  });
+
+  it('CU-020: cambiarContrasenaActual valida longitud mínima (>=8), coincidencia y actualiza contraseña en Supabase Auth', async () => {
+    await registrarUsuarioUnificado({
+      nombreCompleto: 'Alumno Cambio Clave',
+      cedula: 'V-29111222',
+      telefono: '+584125551122',
+      email: 'clave.test@example.org',
+      password: 'PasswordInicial1!',
+      rol: 'estudiante',
+      esMenor: false,
+    });
+
+    await assert.rejects(
+      () => cambiarContrasenaActual('1234567', '1234567'),
+      /al menos 8 caracteres/
+    );
+    await assert.rejects(
+      () => cambiarContrasenaActual('PasswordNueva2!', 'OtraClave2!'),
+      /no coinciden/
+    );
+
+    await cambiarContrasenaActual('PasswordNueva2!', 'PasswordNueva2!');
+    await signOut();
+
+    await assert.rejects(
+      () => iniciarSesionUnificado('clave.test@example.org', 'PasswordInicial1!'),
+      /incorrectos/
+    );
+    const reingreso = await iniciarSesionUnificado(
+      'clave.test@example.org',
+      'PasswordNueva2!'
+    );
+    assert.equal(reingreso.email, 'clave.test@example.org');
   });
 });
 

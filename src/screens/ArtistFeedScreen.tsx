@@ -114,7 +114,7 @@ export default function ArtistFeedScreen({
         </View>
         <Text style={styles.headerTitle}>Muro de Artistas</Text>
         <Text style={styles.headerSub}>
-          Descubre muestras de audio, video y trayectoria de los maestros acreditados 100 % online.
+          Descubre muestras de audio, video y trayectoria de los maestros acreditados.
         </Text>
 
         {/* Selector Explorar / Siguiendo */}
@@ -275,9 +275,7 @@ export default function ArtistFeedScreen({
                         </Text>
                         <AppIcon name="shield" size={14} color={THEME.primary} />
                       </View>
-                      <Text style={styles.authorMeta}>
-                        {docente.areaPrincipal} · 100 % online
-                      </Text>
+                      <Text style={styles.authorMeta}>{docente.areaPrincipal}</Text>
                     </View>
                   </TouchableOpacity>
 
