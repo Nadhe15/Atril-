@@ -51,6 +51,8 @@ import FormInput from '../components/FormInput';
 import LegalModal, { LegalTab } from '../components/LegalModal';
 import SkeletonCardList from '../components/SkeletonLoader';
 import ArtistMediaWall from '../components/ArtistMediaWall';
+import PhoneCountryInput from '../components/PhoneCountryInput';
+import { DEFAULT_COUNTRY_ISO } from '../constants/countryCodes';
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
@@ -78,6 +80,8 @@ export default function AuthLandingScreen({
 
   const [nombreCompleto, setNombreCompleto] = useState('');
   const [cedula, setCedula] = useState('');
+  const [paisTelefonoIso, setPaisTelefonoIso] = useState<string>(DEFAULT_COUNTRY_ISO);
+  const [telefonoLocal, setTelefonoLocal] = useState('');
   const [telefono, setTelefono] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -455,19 +459,21 @@ export default function AuthLandingScreen({
                     returnKeyType="next"
                   />
 
-                  <FormInput
+                  <PhoneCountryInput
                     label="Teléfono de contacto"
-                    placeholder="Ej. +58 412-5550192"
-                    value={telefono}
-                    onChangeText={(t) => {
-                      setTelefono(t);
+                    countryIso={paisTelefonoIso}
+                    localNumber={telefonoLocal}
+                    onChangeCountry={(pais) => {
+                      setPaisTelefonoIso(pais.iso);
+                      limpiarErrorCampo('telefono');
+                    }}
+                    onChangeLocalNumber={(localRaw, e164) => {
+                      setTelefonoLocal(localRaw);
+                      setTelefono(e164);
                       limpiarErrorCampo('telefono');
                     }}
                     onBlur={() => validarCampoIndividual('telefono')}
                     errorText={errores.telefono}
-                    keyboardType="phone-pad"
-                    autoComplete="tel"
-                    returnKeyType="next"
                   />
 
                   {rolRegistro === 'docente' && (

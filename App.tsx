@@ -25,6 +25,8 @@ import AuthLandingScreen from './src/screens/AuthLandingScreen';
 import PendingVerificationScreen from './src/screens/PendingVerificationScreen';
 import AdminDashboardScreen from './src/screens/AdminDashboardScreen';
 import StudentTeachersScreen from './src/screens/StudentTeachersScreen';
+import ArtistFeedScreen from './src/screens/ArtistFeedScreen';
+import StudentProfileScreen from './src/screens/StudentProfileScreen';
 import TeacherDetailScreen from './src/screens/TeacherDetailScreen';
 import TeacherProfileScreen from './src/screens/TeacherProfileScreen';
 import ChatInboxScreen from './src/screens/ChatInboxScreen';
@@ -41,6 +43,11 @@ import {
   PerfilUsuarioAtril,
   signOut,
 } from './src/services/authService';
+import {
+  dejarDeSeguirProfesor,
+  listarProfesoresSeguidos,
+  seguirProfesor,
+} from './src/services/followService';
 import { normalizarRolV5 } from './src/services/adminService';
 import { ConversacionRow, DocenteCatalogoItem } from './src/types/atril.types';
 
@@ -57,6 +64,59 @@ export default function App() {
     useState<DocenteCatalogoItem | null>(null);
   const [conversacionActiva, setConversacionActiva] =
     useState<ConversacionRow | null>(null);
+  const [followedTeacherIds, setFollowedTeacherIds] = useState<string[]>([]);
+  const [togglingFollowId, setTogglingFollowId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let activo = true;
+    const rol = usuarioActual
+      ? usuarioActual.rol_v5 ?? normalizarRolV5(usuarioActual.rol)
+      : null;
+
+    if (
+      usuarioActual &&
+      rol === 'estudiante' &&
+      usuarioActual.estado_verificacion === 'verificado'
+    ) {
+      listarProfesoresSeguidos(usuarioActual.id)
+        .then((ids) => {
+          if (activo) setFollowedTeacherIds(ids);
+        })
+        .catch(() => undefined);
+    } else {
+      setFollowedTeacherIds([]);
+    }
+
+    return () => {
+      activo = false;
+    };
+  }, [usuarioActual]);
+
+  const handleToggleFollow = async (profesorId: string) => {
+    if (!usuarioActual || togglingFollowId) return;
+    const yaSigue = followedTeacherIds.includes(profesorId);
+    setTogglingFollowId(profesorId);
+
+    // Actualización optimista inmediata
+    setFollowedTeacherIds((prev) =>
+      yaSigue ? prev.filter((id) => id !== profesorId) : [...prev, profesorId]
+    );
+
+    try {
+      if (yaSigue) {
+        await dejarDeSeguirProfesor(usuarioActual.id, profesorId);
+      } else {
+        await seguirProfesor(usuarioActual.id, profesorId);
+      }
+    } catch {
+      // Revertir si ocurre un error explícito de validación
+      setFollowedTeacherIds((prev) =>
+        yaSigue ? [...prev, profesorId] : prev.filter((id) => id !== profesorId)
+      );
+    } finally {
+      setTogglingFollowId(null);
+    }
+  };
 
   useEffect(() => {
     let montado = true;
@@ -224,39 +284,66 @@ export default function App() {
           <View style={styles.mainCentered}>
             {!esDocente && (
               <>
-                {studentTab === 'profesores' && (
+                {profesorSeleccionado ? (
+                  <TeacherDetailScreen
+                    docente={profesorSeleccionado}
+                    alumnoId={usuarioActual.id}
+                    nombreAlumno={usuarioActual.nombre_completo}
+                    esMenorAlumno={Boolean(usuarioActual.es_menor)}
+                    isFollowing={followedTeacherIds.includes(
+                      profesorSeleccionado.profesor_id
+                    )}
+                    togglingFollow={
+                      togglingFollowId === profesorSeleccionado.profesor_id
+                    }
+                    onToggleFollow={handleToggleFollow}
+                    onBack={() => setProfesorSeleccionado(null)}
+                    onOpenChatRoom={(conv) => {
+                      setProfesorSeleccionado(null);
+                      setStudentTab('chat');
+                      setConversacionActiva(conv);
+                    }}
+                  />
+                ) : (
                   <>
-                    {profesorSeleccionado ? (
-                      <TeacherDetailScreen
-                        docente={profesorSeleccionado}
-                        alumnoId={usuarioActual.id}
-                        nombreAlumno={usuarioActual.nombre_completo}
-                        esMenorAlumno={Boolean(usuarioActual.es_menor)}
-                        onBack={() => setProfesorSeleccionado(null)}
-                        onOpenChatRoom={(conv) => {
-                          setProfesorSeleccionado(null);
-                          setStudentTab('chat');
-                          setConversacionActiva(conv);
-                        }}
-                      />
-                    ) : (
+                    {studentTab === 'profesores' && (
                       <StudentTeachersScreen
                         nombreEstudiante={usuarioActual.nombre_completo}
                         onSelectTeacher={(docente) => setProfesorSeleccionado(docente)}
                       />
                     )}
-                  </>
-                )}
 
-                {studentTab === 'chat' && (
-                  <ChatInboxScreen
-                    usuario={usuarioActual}
-                    onOpenConversation={(conv) => setConversacionActiva(conv)}
-                    onExploreTeachers={() => {
-                      setProfesorSeleccionado(null);
-                      setStudentTab('profesores');
-                    }}
-                  />
+                    {studentTab === 'muro' && (
+                      <ArtistFeedScreen
+                        followedTeacherIds={followedTeacherIds}
+                        togglingTeacherId={togglingFollowId}
+                        onToggleFollow={handleToggleFollow}
+                        onSelectTeacher={(docente) => setProfesorSeleccionado(docente)}
+                      />
+                    )}
+
+                    {studentTab === 'chat' && (
+                      <ChatInboxScreen
+                        usuario={usuarioActual}
+                        onOpenConversation={(conv) => setConversacionActiva(conv)}
+                        onExploreTeachers={() => {
+                          setProfesorSeleccionado(null);
+                          setStudentTab('profesores');
+                        }}
+                      />
+                    )}
+
+                    {studentTab === 'perfil' && (
+                      <StudentProfileScreen
+                        usuario={usuarioActual}
+                        followedTeacherIds={followedTeacherIds}
+                        onToggleFollow={handleToggleFollow}
+                        onSelectTeacher={(docente) => setProfesorSeleccionado(docente)}
+                        onExploreWall={() => setStudentTab('muro')}
+                        onOpenPrivacy={() => setLegalTab('borrado')}
+                      />
+                    )}
+                  </>
                 )}
               </>
             )}

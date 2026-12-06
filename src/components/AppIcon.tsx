@@ -32,7 +32,12 @@ export type IconName =
   | 'headphones'
   | 'external'
   | 'plus'
-  | 'award';
+  | 'award'
+  | 'compass'
+  | 'heart'
+  | 'heartFilled'
+  | 'chevronDown'
+  | 'phone';
 
 export interface AppIconProps {
   name: IconName;
@@ -262,6 +267,57 @@ export default function AppIcon({
         <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
           <Circle cx="12" cy="8" r="6" stroke={color} strokeWidth={sw} />
           <Path d="M8.5 13.5L7 22l5-3 5 3-1.5-8.5" stroke={color} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" />
+        </Svg>
+      );
+    case 'compass':
+      return (
+        <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+          <Circle cx="12" cy="12" r="9.5" stroke={color} strokeWidth={sw} />
+          <Path
+            d="M16.24 7.76l-2.12 6.36-6.36 2.12 2.12-6.36 6.36-2.12z"
+            fill={fillCol}
+            stroke={color}
+            strokeWidth={sw}
+            strokeLinejoin="round"
+          />
+        </Svg>
+      );
+    case 'heart':
+    case 'heartFilled':
+      return (
+        <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+          <Path
+            d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"
+            fill={name === 'heartFilled' || filled ? color : 'none'}
+            stroke={color}
+            strokeWidth={sw}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </Svg>
+      );
+    case 'chevronDown':
+      return (
+        <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+          <Polyline
+            points="6 9 12 15 18 9"
+            stroke={color}
+            strokeWidth={2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </Svg>
+      );
+    case 'phone':
+      return (
+        <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+          <Path
+            d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"
+            stroke={color}
+            strokeWidth={sw}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
         </Svg>
       );
     case 'info':

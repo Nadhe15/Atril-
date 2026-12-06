@@ -215,6 +215,8 @@ describe('4. OBSERVABILIDAD MÍNIMA, LOPNNA Y DOD OPERATIVA — ATRIL v5.0 (Lab 
     const downSecAudit = path.join(rootDir, 'supabase/migrations/20261205_v5_security_rls_and_indexes.down.sql');
     const upArtistWall = path.join(rootDir, 'supabase/migrations/20261206_v5_muro_publico_artista.sql');
     const downArtistWall = path.join(rootDir, 'supabase/migrations/20261206_v5_muro_publico_artista.down.sql');
+    const upFollows = path.join(rootDir, 'supabase/migrations/20261207_v5_seguidores_profesores.sql');
+    const downFollows = path.join(rootDir, 'supabase/migrations/20261207_v5_seguidores_profesores.down.sql');
     const prTemplate = path.join(rootDir, '.github/PULL_REQUEST_TEMPLATE.md');
     const runbook = path.join(rootDir, 'RUNBOOK.md');
 
@@ -231,6 +233,8 @@ describe('4. OBSERVABILIDAD MÍNIMA, LOPNNA Y DOD OPERATIVA — ATRIL v5.0 (Lab 
       downSecAudit,
       upArtistWall,
       downArtistWall,
+      upFollows,
+      downFollows,
       prTemplate,
       runbook,
     ]) {

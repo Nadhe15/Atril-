@@ -22,6 +22,7 @@ class SupabaseTestDatabase {
     conversaciones: [],
     mensajes: [],
     resenas_profesores: [],
+    seguidores_profesores: [],
     movimientos_escrow: [],
   };
   public realtimeListeners = new Map<string, Set<(payload: { new: Record<string, unknown> }) => void>>();
@@ -73,6 +74,7 @@ class SupabaseTestDatabase {
       conversaciones: [],
       mensajes: [],
       resenas_profesores: [],
+      seguidores_profesores: [],
       movimientos_escrow: [],
     };
   }

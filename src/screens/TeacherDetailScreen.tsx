@@ -24,6 +24,9 @@ export interface TeacherDetailScreenProps {
   alumnoId: string;
   nombreAlumno: string;
   esMenorAlumno?: boolean;
+  isFollowing?: boolean;
+  togglingFollow?: boolean;
+  onToggleFollow?: (profesorId: string) => void | Promise<void>;
   onBack: () => void;
   onOpenChatRoom: (conversacion: ConversacionRow) => void;
 }
@@ -40,6 +43,9 @@ export default function TeacherDetailScreen({
   alumnoId,
   nombreAlumno,
   esMenorAlumno = false,
+  isFollowing = false,
+  togglingFollow = false,
+  onToggleFollow,
   onBack,
   onOpenChatRoom,
 }: TeacherDetailScreenProps) {
@@ -121,6 +127,40 @@ export default function TeacherDetailScreen({
             <Text style={styles.modalityText}>Modalidad: 100 % online en vivo</Text>
           </View>
         </View>
+
+        {onToggleFollow && (
+          <View style={styles.heroFollowRow}>
+            <TouchableOpacity
+              style={[
+                styles.heroFollowBtn,
+                isFollowing && styles.heroFollowBtnActive,
+                togglingFollow && { opacity: 0.6 },
+              ]}
+              disabled={togglingFollow}
+              onPress={() => onToggleFollow(docente.profesor_id)}
+              accessibilityRole="button"
+              accessibilityLabel={
+                isFollowing
+                  ? `Dejar de seguir a ${docente.nombre}`
+                  : `Seguir a ${docente.nombre}`
+              }
+            >
+              <AppIcon
+                name={isFollowing ? 'heartFilled' : 'heart'}
+                size={14}
+                color={isFollowing ? THEME.navy : THEME.gold}
+              />
+              <Text
+                style={[
+                  styles.heroFollowText,
+                  isFollowing && styles.heroFollowTextActive,
+                ]}
+              >
+                {isFollowing ? 'Siguiendo a este artista' : 'Seguir artista en mi Muro'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        )}
       </View>
 
       {/* Biografía y Cátedras */}
@@ -294,6 +334,36 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     marginTop: 4,
+  },
+  heroFollowRow: {
+    marginTop: 14,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: THEME.navySurface,
+    flexDirection: 'row',
+  },
+  heroFollowBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    minHeight: 40,
+    paddingHorizontal: 14,
+    borderRadius: RADII.pill,
+    borderWidth: 1,
+    borderColor: THEME.gold,
+    backgroundColor: THEME.navySurface,
+  },
+  heroFollowBtnActive: {
+    backgroundColor: THEME.gold,
+    borderColor: THEME.gold,
+  },
+  heroFollowText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: THEME.gold,
+  },
+  heroFollowTextActive: {
+    color: THEME.navy,
   },
   card: {
     backgroundColor: THEME.surface,

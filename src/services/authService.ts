@@ -23,6 +23,7 @@ import {
 } from './adminService';
 import { limpiarCacheChat } from './chatService';
 import { resetCacheResenasLocal } from './reviewService';
+import { limpiarCacheSeguidos } from './followService';
 import { createCorrelationId, logger } from '../lib/logger';
 import { validarFormularioAuthV5 } from '../lib/validation';
 
@@ -516,6 +517,7 @@ export async function signOut(): Promise<void> {
   limpiarCacheAdmin();
   limpiarCacheChat();
   resetCacheResenasLocal();
+  limpiarCacheSeguidos();
 
   const { error } = await supabase.auth.signOut();
   if (error) {

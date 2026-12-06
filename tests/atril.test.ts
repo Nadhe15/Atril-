@@ -58,6 +58,20 @@ import {
   validarMuroPublicoArtista,
 } from '../src/lib/validation';
 import { sanitizeLogMetadata, emitStructuredLog } from '../src/lib/logger';
+import {
+  COUNTRY_DIAL_CODES,
+  DEFAULT_COUNTRY_ISO,
+  filtrarPaisesPorBusqueda,
+  formatearTelefonoInternacional,
+  obtenerPaisPorIso,
+  validarNumeroTelefonoLocal,
+} from '../src/constants/countryCodes';
+import {
+  listarProfesoresSeguidos,
+  seguirProfesor,
+  dejarDeSeguirProfesor,
+  limpiarCacheSeguidos,
+} from '../src/services/followService';
 import { testDb } from './supabase-test-db';
 
 describe('1. PRUEBAS UNITARIAS — ATRIL v5.0 (CU-001 a CU-013)', () => {
@@ -1069,6 +1083,71 @@ describe('7. MURO PÚBLICO DEL ARTISTA — CU-018, CI-012 y E2E-004', () => {
     assert.ok(encontrado);
     assert.equal(encontrado.muestrasMultimedia.length, 2);
     assert.equal(encontrado.muestrasMultimedia[0].plataforma, 'youtube');
+  });
+});
+
+describe('8. SELECTOR DE PAÍS TELEFÓNICO Y SEGUIMIENTO DE PROFESORES — CU-019 y CI-013', () => {
+  beforeEach(() => {
+    testDb.reset();
+    limpiarCacheAdmin();
+    limpiarCacheChat();
+    resetCacheResenasLocal();
+    limpiarCacheSeguidos();
+  });
+
+  it('CU-019: Selector de países prioriza Venezuela (+58), busca Latinoamérica/Europa y normaliza E.164 sin 0 inicial ni espacios', () => {
+    const porDefecto = obtenerPaisPorIso(DEFAULT_COUNTRY_ISO);
+    assert.equal(porDefecto.iso, 'VE');
+    assert.equal(porDefecto.dialCode, '+58');
+    assert.ok(COUNTRY_DIAL_CODES.length >= 30);
+
+    // Búsqueda sin acentos por país o código
+    const mexico = filtrarPaisesPorBusqueda('mexico');
+    assert.ok(mexico.some((p) => p.iso === 'MX' && p.dialCode === '+52'));
+
+    const francia = filtrarPaisesPorBusqueda('+33');
+    assert.ok(francia.some((p) => p.iso === 'FR' && p.name === 'Francia'));
+
+    const colombia = filtrarPaisesPorBusqueda('Colombia');
+    assert.ok(colombia.some((p) => p.iso === 'CO' && p.dialCode === '+57'));
+
+    // Limpieza automática de espacios, guiones y cero inicial
+    assert.equal(
+      formatearTelefonoInternacional('+58', '0412 555-0192'),
+      '+584125550192'
+    );
+    assert.equal(
+      formatearTelefonoInternacional('+33', '06 12 34 56 78'),
+      '+33612345678'
+    );
+    assert.equal(validarNumeroTelefonoLocal('0412-5550192').esValido, true);
+    assert.equal(validarNumeroTelefonoLocal('12345').esValido, false);
+  });
+
+  it('CI-013: Estudiante sigue y deja de seguir profesores con persistencia en seguidores_profesores y bloqueo de auto-seguimiento', async () => {
+    const alumnoId = 'alumno-follow-001';
+    const prof1 = '99999999-9999-9999-9999-999999999999';
+    const prof2 = '88888888-8888-8888-8888-888888888888';
+
+    await assert.rejects(
+      () => seguirProfesor(alumnoId, alumnoId),
+      /No puedes seguir tu propio perfil/
+    );
+
+    const res1 = await seguirProfesor(alumnoId, prof1);
+    assert.equal(res1.seguido, true);
+    await seguirProfesor(alumnoId, prof2);
+
+    const lista = await listarProfesoresSeguidos(alumnoId);
+    assert.equal(lista.length, 2);
+    assert.ok(lista.includes(prof1));
+    assert.ok(lista.includes(prof2));
+
+    const resOff = await dejarDeSeguirProfesor(alumnoId, prof1);
+    assert.equal(resOff.seguido, false);
+
+    const listaFinal = await listarProfesoresSeguidos(alumnoId);
+    assert.deepEqual(listaFinal, [prof2]);
   });
 });
 

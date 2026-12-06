@@ -10,7 +10,7 @@ import { Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native
 import THEME, { LAYOUT, RADII } from '../constants/theme';
 import AppIcon, { IconName } from './AppIcon';
 
-export type StudentTabKey = 'profesores' | 'chat';
+export type StudentTabKey = 'profesores' | 'muro' | 'chat' | 'perfil';
 export type TeacherTabKey = 'perfil' | 'chat';
 
 interface TabDef<T extends string> {
@@ -21,7 +21,9 @@ interface TabDef<T extends string> {
 
 const STUDENT_TABS: TabDef<StudentTabKey>[] = [
   { key: 'profesores', label: 'Profesores', icon: 'music' },
+  { key: 'muro', label: 'Muro', icon: 'compass' },
   { key: 'chat', label: 'Mensajes', icon: 'chat' },
+  { key: 'perfil', label: 'Mi Perfil', icon: 'user' },
 ];
 
 const TEACHER_TABS: TabDef<TeacherTabKey>[] = [
@@ -112,7 +114,7 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   iconPill: {
-    paddingHorizontal: 18,
+    paddingHorizontal: 14,
     paddingVertical: 5,
     borderRadius: RADII.pill,
     marginBottom: 3,
@@ -124,7 +126,7 @@ const styles = StyleSheet.create({
     borderColor: THEME.primary,
   },
   tabLabel: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '600',
     color: THEME.textMuted,
   },
