@@ -39,6 +39,7 @@ import AppIcon from './src/components/AppIcon';
 import AppButton from './src/components/AppButton';
 import LegalModal, { LegalTab } from './src/components/LegalModal';
 import {
+  cerrarSesionGlobal,
   getCurrentSessionUser,
   PerfilUsuarioAtril,
   signOut,
@@ -168,6 +169,25 @@ export default function App() {
       setUsuarioActual(null);
       setProfesorSeleccionado(null);
       setConversacionActiva(null);
+      setFollowedTeacherIds([]);
+      setStudentTab('profesores');
+      setTeacherTab('perfil');
+      setSaliendo(false);
+    }
+  };
+
+  const handleCerrarSesionGlobal = async () => {
+    if (saliendo) return;
+    setSaliendo(true);
+    try {
+      await cerrarSesionGlobal();
+    } catch {
+      // Garantizar limpieza local aunque falle la red
+    } finally {
+      setUsuarioActual(null);
+      setProfesorSeleccionado(null);
+      setConversacionActiva(null);
+      setFollowedTeacherIds([]);
       setStudentTab('profesores');
       setTeacherTab('perfil');
       setSaliendo(false);
@@ -341,6 +361,7 @@ export default function App() {
                         onSelectTeacher={(docente) => setProfesorSeleccionado(docente)}
                         onExploreWall={() => setStudentTab('muro')}
                         onOpenPrivacy={() => setLegalTab('borrado')}
+                        onGlobalSignOut={handleCerrarSesionGlobal}
                       />
                     )}
                   </>
@@ -355,6 +376,7 @@ export default function App() {
                     usuario={usuarioActual}
                     onGoToChats={() => setTeacherTab('chat')}
                     onLogout={handleCerrarSesion}
+                    onGlobalSignOut={handleCerrarSesionGlobal}
                   />
                 )}
 

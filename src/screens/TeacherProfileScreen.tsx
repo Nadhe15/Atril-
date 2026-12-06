@@ -47,12 +47,14 @@ export interface TeacherProfileScreenProps {
   usuario: PerfilUsuarioAtril;
   onGoToChats: () => void;
   onLogout?: () => void;
+  onGlobalSignOut?: () => Promise<void> | void;
 }
 
 type ModoPerfilDocente = 'editar' | 'preview';
 
 export default function TeacherProfileScreen({
   usuario,
+  onGlobalSignOut,
 }: TeacherProfileScreenProps) {
   const [modo, setModo] = useState<ModoPerfilDocente>('editar');
   const [cargando, setCargando] = useState<boolean>(true);
@@ -525,7 +527,7 @@ export default function TeacherProfileScreen({
       </View>
 
       <View style={{ marginTop: 14 }}>
-        <ChangePasswordCard />
+        <ChangePasswordCard onGlobalSignOut={onGlobalSignOut} />
       </View>
 
       <TeacherReviewsSection

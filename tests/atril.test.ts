@@ -19,6 +19,7 @@ import {
   consultarEstadoVerificacionActual,
   getCurrentSessionUser,
   signOut,
+  cerrarSesionGlobal,
   cambiarContrasenaActual,
   signUpStudent,
   signInStudent,
@@ -1193,6 +1194,28 @@ describe('8. SELECTOR DE PAÍS TELEFÓNICO Y SEGUIMIENTO DE PROFESORES — CU-01
     assert.equal(validarFortalezaContrasena('password123').esValida, false);
     assert.equal(validarFortalezaContrasena('atril123').esValida, false);
     assert.equal(validarFortalezaContrasena('Oboe2026!').esValida, true);
+  });
+
+  it('CI-014: cerrarSesionGlobal revoca la sesión activa y purga todas las cachés locales (#14)', async () => {
+    const est = await registrarUsuarioUnificado({
+      nombreCompleto: 'Alumno Sesión Global',
+      cedula: 'V-29333444',
+      telefono: '+584125553344',
+      email: 'global.signout@example.org',
+      password: 'Password2026!',
+      rol: 'estudiante',
+      esMenor: false,
+    });
+    await aprobarUsuario(est.id);
+    await seguirProfesor(est.id, '99999999-9999-9999-9999-999999999999');
+
+    const activaAntes = await getCurrentSessionUser();
+    assert.ok(activaAntes);
+
+    await cerrarSesionGlobal();
+    const activaDespues = await getCurrentSessionUser();
+    assert.equal(activaDespues, null);
+    assert.equal(obtenerUsuarioDeCacheAdmin(est.id), undefined);
   });
 });
 

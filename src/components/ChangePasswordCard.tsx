@@ -11,9 +11,16 @@ import { cambiarContrasenaActual } from '../services/authService';
 import { validarFortalezaContrasena } from '../lib/validation';
 import AppButton from './AppButton';
 import AppIcon from './AppIcon';
+import ConfirmModal from './ConfirmModal';
 import FormInput from './FormInput';
 
-export default function ChangePasswordCard() {
+export interface ChangePasswordCardProps {
+  onGlobalSignOut?: () => Promise<void> | void;
+}
+
+export default function ChangePasswordCard({
+  onGlobalSignOut,
+}: ChangePasswordCardProps) {
   const [abierto, setAbierto] = useState(false);
   const [nuevaClave, setNuevaClave] = useState('');
   const [confirmarClave, setConfirmarClave] = useState('');
@@ -21,6 +28,8 @@ export default function ChangePasswordCard() {
   const [guardando, setGuardando] = useState(false);
   const [actualizadaOk, setActualizadaOk] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [confirmGlobalOpen, setConfirmGlobalOpen] = useState(false);
+  const [cerrandoGlobal, setCerrandoGlobal] = useState(false);
 
   const handleGuardar = async () => {
     if (guardando) return;
@@ -136,6 +145,45 @@ export default function ChangePasswordCard() {
           />
         </View>
       )}
+
+      {onGlobalSignOut ? (
+        <View style={styles.globalSignOutBox}>
+          <Text style={styles.globalHint}>
+            ¿Sospechas de un acceso en otro teléfono o computadora? Revoca todas las sesiones
+            activas al instante.
+          </Text>
+          <AppButton
+            label="Cerrar sesión en todos los dispositivos"
+            variant="destructive"
+            icon="logout"
+            fullWidth
+            loading={cerrandoGlobal}
+            loadingLabel="Cerrando sesiones..."
+            onPress={() => setConfirmGlobalOpen(true)}
+          />
+        </View>
+      ) : null}
+
+      <ConfirmModal
+        visible={confirmGlobalOpen}
+        title="¿Cerrar sesión en todos los dispositivos?"
+        description="Se cerrará tu sesión en este y en cualquier otro teléfono o navegador donde hayas ingresado. Tendrás que volver a iniciar sesión."
+        confirmLabel="Cerrar todas las sesiones"
+        cancelLabel="Cancelar"
+        destructive
+        loading={cerrandoGlobal}
+        onCancel={() => setConfirmGlobalOpen(false)}
+        onConfirm={async () => {
+          if (!onGlobalSignOut || cerrandoGlobal) return;
+          setCerrandoGlobal(true);
+          try {
+            await onGlobalSignOut();
+          } finally {
+            setCerrandoGlobal(false);
+            setConfirmGlobalOpen(false);
+          }
+        }}
+      />
     </View>
   );
 }
@@ -208,5 +256,17 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     color: THEME.successText,
+  },
+  globalSignOutBox: {
+    marginTop: 14,
+    paddingTop: 14,
+    borderTopWidth: 1,
+    borderTopColor: THEME.borderSoft,
+    gap: 10,
+  },
+  globalHint: {
+    fontSize: 12.5,
+    color: THEME.textMuted,
+    lineHeight: 18,
   },
 });

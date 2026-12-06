@@ -374,7 +374,7 @@ export const supabase = {
       return { data: { session: { user: testDb.currentSessionUser } }, error: null };
     },
 
-    async signOut() {
+    async signOut(_opts?: { scope?: 'global' | 'local' | 'others' }) {
       testDb.currentSessionUser = null;
       return { error: null };
     },

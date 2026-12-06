@@ -23,6 +23,7 @@ export interface StudentProfileScreenProps {
   onSelectTeacher: (docente: DocenteCatalogoItem) => void;
   onExploreWall: () => void;
   onOpenPrivacy: () => void;
+  onGlobalSignOut?: () => Promise<void> | void;
 }
 
 export default function StudentProfileScreen({
@@ -32,6 +33,7 @@ export default function StudentProfileScreen({
   onSelectTeacher,
   onExploreWall,
   onOpenPrivacy,
+  onGlobalSignOut,
 }: StudentProfileScreenProps) {
   const [catalogo, setCatalogo] = useState<DocenteCatalogoItem[]>([]);
 
@@ -187,7 +189,7 @@ export default function StudentProfileScreen({
         />
       </View>
 
-      <ChangePasswordCard />
+      <ChangePasswordCard onGlobalSignOut={onGlobalSignOut} />
     </View>
   );
 }

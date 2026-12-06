@@ -530,6 +530,42 @@ export async function signOut(): Promise<void> {
 }
 
 /**
+ * Cierra TODAS las sesiones activas de la cuenta en todos los dispositivos (`scope: 'global'`)
+ * y purga todas las cachés locales en memoria (mitigación de secuestro de sesión — Punto #14).
+ */
+export async function cerrarSesionGlobal(): Promise<void> {
+  const correlationId = createCorrelationId('gsignout');
+  const startedAt = Date.now();
+
+  limpiarCacheAdmin();
+  limpiarCacheChat();
+  resetCacheResenasLocal();
+  limpiarCacheSeguidos();
+
+  const { error } = await supabase.auth.signOut({ scope: 'global' });
+  if (error) {
+    logger.error({
+      flow: 'auth_global_signout',
+      action: 'cerrar_sesion_global',
+      correlationId,
+      status: 'error',
+      durationMs: Date.now() - startedAt,
+      error,
+      errorCode: 'AUTH_GLOBAL_SIGNOUT_FAILED',
+    });
+    throw new Error('No se pudo cerrar sesión en todos los dispositivos. Intenta nuevamente.');
+  }
+
+  logger.info({
+    flow: 'auth_global_signout',
+    action: 'cerrar_sesion_global',
+    correlationId,
+    status: 'ok',
+    durationMs: Date.now() - startedAt,
+  });
+}
+
+/**
  * Permite al usuario autenticado cambiar su propia contraseña desde Mi Perfil.
  * Exige mínimo 8 caracteres y confirmación coincidente; jamás registra la contraseña en logs.
  */
