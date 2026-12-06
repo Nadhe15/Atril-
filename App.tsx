@@ -75,7 +75,7 @@ export default function App() {
 
     if (
       usuarioActual &&
-      rol === 'estudiante' &&
+      (rol === 'estudiante' || rol === 'docente') &&
       usuarioActual.estado_verificacion === 'verificado'
     ) {
       listarProfesoresSeguidos(usuarioActual.id)
@@ -355,6 +355,17 @@ export default function App() {
                     usuario={usuarioActual}
                     onGoToChats={() => setTeacherTab('chat')}
                     onLogout={handleCerrarSesion}
+                  />
+                )}
+
+                {teacherTab === 'muro' && (
+                  <ArtistFeedScreen
+                    followedTeacherIds={followedTeacherIds}
+                    togglingTeacherId={togglingFollowId}
+                    currentUserId={usuarioActual.id}
+                    viewerRole="docente"
+                    onToggleFollow={handleToggleFollow}
+                    onEditOwnWall={() => setTeacherTab('perfil')}
                   />
                 )}
 

@@ -27,8 +27,11 @@ import SkeletonCardList from '../components/SkeletonLoader';
 export interface ArtistFeedScreenProps {
   followedTeacherIds: string[];
   togglingTeacherId?: string | null;
+  currentUserId?: string;
+  viewerRole?: 'estudiante' | 'docente';
   onToggleFollow: (profesorId: string) => void | Promise<void>;
-  onSelectTeacher: (docente: DocenteCatalogoItem) => void;
+  onSelectTeacher?: (docente: DocenteCatalogoItem) => void;
+  onEditOwnWall?: () => void;
 }
 
 type ModoMuro = 'explorar' | 'siguiendo';
@@ -43,8 +46,11 @@ function obtenerIniciales(nombre: string): string {
 export default function ArtistFeedScreen({
   followedTeacherIds,
   togglingTeacherId,
+  currentUserId,
+  viewerRole = 'estudiante',
   onToggleFollow,
   onSelectTeacher,
+  onEditOwnWall,
 }: ArtistFeedScreenProps) {
   const [modo, setModo] = useState<ModoMuro>('explorar');
   const [catedraFiltro, setCatedraFiltro] = useState<string>('Todas');
@@ -230,6 +236,8 @@ export default function ArtistFeedScreen({
       ) : (
         <View style={styles.feedList}>
           {artistasVisibles.map((docente) => {
+            const esMuroPropio =
+              Boolean(currentUserId) && docente.profesor_id === currentUserId;
             const seguido = followedSet.has(docente.profesor_id);
             const procesando = togglingTeacherId === docente.profesor_id;
             const totalMuestras = docente.muestrasMultimedia?.length || 0;
@@ -240,9 +248,20 @@ export default function ArtistFeedScreen({
                 <View style={styles.postHeader}>
                   <TouchableOpacity
                     style={styles.authorTap}
-                    onPress={() => onSelectTeacher(docente)}
+                    disabled={!onSelectTeacher && !(esMuroPropio && onEditOwnWall)}
+                    onPress={() => {
+                      if (esMuroPropio && onEditOwnWall) {
+                        onEditOwnWall();
+                      } else if (onSelectTeacher) {
+                        onSelectTeacher(docente);
+                      }
+                    }}
                     accessibilityRole="button"
-                    accessibilityLabel={`Ver muro completo de ${docente.nombre}`}
+                    accessibilityLabel={
+                      esMuroPropio
+                        ? 'Editar tu muro de artista'
+                        : `Ver muro completo de ${docente.nombre}`
+                    }
                   >
                     <View style={styles.avatar}>
                       <Text style={styles.avatarText}>
@@ -262,35 +281,41 @@ export default function ArtistFeedScreen({
                     </View>
                   </TouchableOpacity>
 
-                  <TouchableOpacity
-                    style={[
-                      styles.followBtn,
-                      seguido && styles.followBtnActive,
-                      procesando && styles.followBtnDisabled,
-                    ]}
-                    disabled={procesando}
-                    onPress={() => onToggleFollow(docente.profesor_id)}
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      seguido
-                        ? `Dejar de seguir a ${docente.nombre}`
-                        : `Seguir a ${docente.nombre}`
-                    }
-                  >
-                    <AppIcon
-                      name={seguido ? 'heartFilled' : 'heart'}
-                      size={14}
-                      color={seguido ? THEME.surface : THEME.primary}
-                    />
-                    <Text
+                  {esMuroPropio ? (
+                    <View style={styles.ownBadge}>
+                      <Text style={styles.ownBadgeText}>Tu muro</Text>
+                    </View>
+                  ) : (
+                    <TouchableOpacity
                       style={[
-                        styles.followBtnText,
-                        seguido && styles.followBtnTextActive,
+                        styles.followBtn,
+                        seguido && styles.followBtnActive,
+                        procesando && styles.followBtnDisabled,
                       ]}
+                      disabled={procesando}
+                      onPress={() => onToggleFollow(docente.profesor_id)}
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        seguido
+                          ? `Dejar de seguir a ${docente.nombre}`
+                          : `Seguir a ${docente.nombre}`
+                      }
                     >
-                      {seguido ? 'Siguiendo' : 'Seguir'}
-                    </Text>
-                  </TouchableOpacity>
+                      <AppIcon
+                        name={seguido ? 'heartFilled' : 'heart'}
+                        size={14}
+                        color={seguido ? THEME.surface : THEME.primary}
+                      />
+                      <Text
+                        style={[
+                          styles.followBtnText,
+                          seguido && styles.followBtnTextActive,
+                        ]}
+                      >
+                        {seguido ? 'Siguiendo' : 'Seguir'}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
                 </View>
 
                 {/* Biografía y Cátedras */}
@@ -324,13 +349,23 @@ export default function ArtistFeedScreen({
                       ? `${totalMuestras} muestra${totalMuestras === 1 ? '' : 's'} publicada${totalMuestras === 1 ? '' : 's'}`
                       : docente.nivel_docente}
                   </Text>
-                  <AppButton
-                    label="Ver perfil y chat"
-                    variant="secondary"
-                    icon="chat"
-                    compact
-                    onPress={() => onSelectTeacher(docente)}
-                  />
+                  {esMuroPropio && onEditOwnWall ? (
+                    <AppButton
+                      label="Editar mi muro"
+                      variant="secondary"
+                      icon="user"
+                      compact
+                      onPress={onEditOwnWall}
+                    />
+                  ) : viewerRole === 'estudiante' && onSelectTeacher ? (
+                    <AppButton
+                      label="Ver perfil y chat"
+                      variant="secondary"
+                      icon="chat"
+                      compact
+                      onPress={() => onSelectTeacher(docente)}
+                    />
+                  ) : null}
                 </View>
               </View>
             );
@@ -538,6 +573,19 @@ const styles = StyleSheet.create({
   },
   followBtnTextActive: {
     color: THEME.surface,
+  },
+  ownBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADII.pill,
+    backgroundColor: THEME.surfaceSub,
+    borderWidth: 1,
+    borderColor: THEME.gold,
+  },
+  ownBadgeText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: THEME.navy,
   },
   postBio: {
     fontSize: 14,

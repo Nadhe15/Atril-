@@ -11,7 +11,7 @@ import THEME, { LAYOUT, RADII } from '../constants/theme';
 import AppIcon, { IconName } from './AppIcon';
 
 export type StudentTabKey = 'profesores' | 'muro' | 'chat' | 'perfil';
-export type TeacherTabKey = 'perfil' | 'chat';
+export type TeacherTabKey = 'perfil' | 'muro' | 'chat';
 
 interface TabDef<T extends string> {
   key: T;
@@ -28,6 +28,7 @@ const STUDENT_TABS: TabDef<StudentTabKey>[] = [
 
 const TEACHER_TABS: TabDef<TeacherTabKey>[] = [
   { key: 'perfil', label: 'Mi Perfil', icon: 'user' },
+  { key: 'muro', label: 'Muro', icon: 'compass' },
   { key: 'chat', label: 'Mensajes', icon: 'chat' },
 ];
 
