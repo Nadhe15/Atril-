@@ -10,7 +10,7 @@
 |---|---|
 | **Servicio / Versión** | **ATRIL v5.0** — Mercado Musical Tutelado (FundaOboeHJK & USB, Sprint 1) |
 | **URL de Staging** | `http://localhost:8081` (staging controlado local/CI; despliegue staging privado acordado con Fundaoboe) |
-| **Repositorio / Rama** | `https://github.com/Nadhe15/Atril-` · Rama activa: `feature/auth-y-reserva-modular` (`main` protegida por CI) |
+| **Repositorio / Rama** | `https://github.com/Nadhe15/Atril-` · Rama de despliegue: `deploy/nadheska-netlify-supabase` · Rama de auditoría y mejoras: `feat/auditoria-seguridad-ux-v5` |
 | **Componentes** | 1) Cliente Expo Web / React Native (`dist/`), 2) Servidor Staging/Observabilidad (`server/stagingServer.mjs`), 3) Supabase Auth + PostgreSQL (RLS) + Realtime |
 | **Responsables** | **Líder:** Samuel Sanabria · **BD/Seguridad:** José Torbet · **QA/CI:** Ernesto Barreto · **UI/Requisitos:** Nadheska García · **PO:** Virginia Moreno · **Mentor:** Luis Lezama |
 
@@ -59,8 +59,13 @@ grep '"level":"error"' logs/atril-staging.ndjson | tail -n 20
    npm run typecheck && npm test && npm run build:web
    # Reiniciar servidor y confirmar HTTP 200 en /health y /ready
    ```
-3. **Revertir una migración de base de datos (sin cambios manuales):**
+3. **Revertir una migración de base de datos (orden inverso, sin cambios manuales):**
    ```bash
+   psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261207_v5_seguidores_profesores.down.sql
+   psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261206_v5_muro_publico_artista.down.sql
+   psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261205_v5_security_rls_and_indexes.down.sql
+   psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261204_v5_reviews_and_teacher_profile.down.sql
+   psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261123_v5_fix_rls_and_profesores.down.sql
    psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261122_v5_stride_rls_hardening.down.sql
    # Si requiere revertir todo v5:
    psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261118_v5_mvp_verification_chat.down.sql
@@ -77,6 +82,6 @@ grep '"level":"error"' logs/atril-staging.ndjson | tail -n 20
 | Síntoma | Diagnóstico Rápido | Acción Inmediata | Escalamiento |
 |---|---|---|---|
 | `GET /ready` responde `503 not_ready` | Revisar `checks` en JSON (`envConfig`, `webBundle`, `migrationsVersioned`). | Completar `.env` desde `.env.example` o ejecutar `npm run build:web` y reiniciar. | **N1:** Ernesto Barreto (QA/CI) |
-| Error `500` en flujo de catálogo/auth | Tomar `X-Correlation-Id` de la respuesta y ejecutar `grep "<ID>" logs/atril-staging.ndjson`. | Revisar `error.code` y `diagnosticHint`; si persiste tras despliegue, ejecutar Rollback (#2). | **N2:** José Torbet (BD/Seguridad) |
+| Error `500` en flujo de directorio docente/auth | Tomar `X-Correlation-Id` de la respuesta y ejecutar `grep "<ID>" logs/atril-staging.ndjson`. | Revisar `error.code` y `diagnosticHint`; si persiste tras despliegue, ejecutar Rollback (#2). | **N2:** José Torbet (BD/Seguridad) |
 | Usuario aprobado sigue bloqueado en pantalla Pendiente | Verificar `estado_verificacion` en `public.usuarios` y políticas RLS. | Confirmar que `aprobarUsuario` guardó `'verificado'`; pedir al usuario pulsar *Comprobar Estado*. | **N2:** Samuel Sanabria (Líder) |
 | Fuga sospechosa de clave o incidencia LOPNNA | Ejecutar `npm run audit:sast` y revisar `git log -p`. | Rotar clave inmediatamente (#4), restringir el acceso temporalmente si aplica y notificar incidente. | **N3:** Virginia Moreno (PO) + Luis Lezama (Mentor) + Profa. Marla Corniel |

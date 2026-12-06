@@ -23,16 +23,16 @@
     "ws": "^8.23.0"
   },
   "scripts": {
-    "start": "node --no-turbo-fast-api-calls ./node_modules/.bin/expo start",
-    "android": "node --no-turbo-fast-api-calls ./node_modules/.bin/expo start --android",
-    "ios": "node --no-turbo-fast-api-calls ./node_modules/.bin/expo start --ios",
-    "web": "node --no-turbo-fast-api-calls ./node_modules/.bin/expo start --web",
-    "build:web": "node --no-turbo-fast-api-calls ./node_modules/.bin/expo export --platform web",
+    "start": "node --no-turbo-fast-api-calls ./node_modules/expo/bin/cli start",
+    "android": "node --no-turbo-fast-api-calls ./node_modules/expo/bin/cli start --android",
+    "ios": "node --no-turbo-fast-api-calls ./node_modules/expo/bin/cli start --ios",
+    "web": "node --no-turbo-fast-api-calls ./node_modules/expo/bin/cli start --web",
+    "build:web": "node --no-turbo-fast-api-calls ./node_modules/expo/bin/cli export --platform web",
     "typecheck": "tsc --noEmit",
     "start:staging": "node server/stagingServer.mjs",
-    "audit:sast": "bash -c 'if grep -RInE \"(SUPABASE_SERVICE_ROLE_KEY|sk_live_|AIza[0-9A-Za-z_-]{35})\" src/ server/ netlify/ App.tsx supabase/ tests/; then echo \"ERROR SAST: Secreto detectado\"; exit 1; fi; echo \"OK SAST: 0 secretos hardcodeados en el repositorio.\"'",
-    "test": "ATRIL_TEST_MODE=1 node --no-warnings --import ./tests/ts-loader.mjs --experimental-strip-types --test tests/atril.test.ts tests/observability.test.ts",
-    "test:coverage": "ATRIL_TEST_MODE=1 node --no-warnings --import ./tests/ts-loader.mjs --experimental-strip-types --test --experimental-test-coverage tests/atril.test.ts tests/observability.test.ts",
+    "audit:sast": "node scripts/audit-sast.mjs",
+    "test": "node --no-warnings --import ./tests/ts-loader.mjs --experimental-strip-types --test tests/atril.test.ts tests/observability.test.ts",
+    "test:coverage": "node --no-warnings --import ./tests/ts-loader.mjs --experimental-strip-types --test --experimental-test-coverage tests/atril.test.ts tests/observability.test.ts",
     "test:e2e:3x": "npm test && npm test && npm test"
   },
   "private": true

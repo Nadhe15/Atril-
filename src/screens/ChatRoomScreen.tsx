@@ -1,18 +1,25 @@
 // src/screens/ChatRoomScreen.tsx
-import React, { useEffect, useState, useCallback } from 'react';
+/**
+ * Sala de Chat Interno — ATRIL v5.0 (Endurecida: SEG-05, ROB-02, UX-02, UX-03, UX-05, UX-06).
+ * - Ocupa todo el alto disponible (App.tsx oculta topHeaderBar y BottomTabBar en sala).
+ * - Calificación de clase en Modal limpio reutilizando `ReviewFormCard` (no aplasta los mensajes).
+ * - Conserva el texto escrito si falla la red y muestra aviso claro.
+ * - Auto-scroll (`scrollToEnd`) al cargar/recibir mensajes y envío con Enter.
+ */
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
+  FlatList,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
   StyleSheet,
-  View,
   Text,
   TextInput,
   TouchableOpacity,
-  FlatList,
-  KeyboardAvoidingView,
-  Platform,
-  ActivityIndicator,
-  ScrollView,
+  View,
 } from 'react-native';
-import THEME from '../constants/theme';
+import THEME, { LAYOUT, RADII, SHADOWS } from '../constants/theme';
 import { PerfilUsuarioAtril } from '../services/authService';
 import {
   enviarMensaje,
@@ -23,7 +30,15 @@ import {
   crearOActualizarResena,
   listarResenasDocente,
 } from '../services/reviewService';
-import { ConversacionRow, MensajeRow } from '../types/atril.types';
+import {
+  ConversacionRow,
+  MensajeRow,
+  ResenaProfesorRow,
+} from '../types/atril.types';
+import { MAX_CHAT_MESSAGE_LENGTH } from '../lib/validation';
+import AppButton from '../components/AppButton';
+import AppIcon from '../components/AppIcon';
+import ReviewFormCard from '../components/ReviewFormCard';
 
 export interface ChatRoomScreenProps {
   conversacion: ConversacionRow;
@@ -31,18 +46,11 @@ export interface ChatRoomScreenProps {
   onBack: () => void;
 }
 
-const ETIQUETA_ESTRELLAS: Record<number, string> = {
-  1: '1 estrella — Muy deficiente',
-  2: '2 estrellas — Mejorable',
-  3: '3 estrellas — Buena clase',
-  4: '4 estrellas — Muy buena clase',
-  5: '5 estrellas — Excelente clase',
-};
-
-function formatearHora(isoString: string): string {
+function formatearHoraCorta(iso: string): string {
   try {
-    const fecha = new Date(isoString);
-    return fecha.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleTimeString('es-VE', { hour: '2-digit', minute: '2-digit' });
   } catch {
     return '';
   }
@@ -54,663 +62,459 @@ export default function ChatRoomScreen({
   onBack,
 }: ChatRoomScreenProps) {
   const [mensajes, setMensajes] = useState<MensajeRow[]>([]);
-  const [textoInput, setTextoInput] = useState<string>('');
   const [cargando, setCargando] = useState<boolean>(true);
+  const [errorChat, setErrorChat] = useState<string | null>(null);
+  const [textoInput, setTextoInput] = useState<string>('');
   const [enviando, setEnviando] = useState<boolean>(false);
 
-  // Estado para calificación y reseña post-clase (solo estudiantes verificados)
-  const [mostrarCalificar, setMostrarCalificar] = useState<boolean>(false);
-  const [estrellas, setEstrellas] = useState<number>(5);
+  // Modal de reseña US-06 (reutiliza ReviewFormCard sin comprimir el chat)
+  const [mostrarModalResena, setMostrarModalResena] = useState<boolean>(false);
+  const [resenaPropia, setResenaPropia] = useState<ResenaProfesorRow | null>(null);
+  const [calificacion, setCalificacion] = useState<number>(5);
   const [comentarioResena, setComentarioResena] = useState<string>('');
   const [enviandoResena, setEnviandoResena] = useState<boolean>(false);
   const [errorResena, setErrorResena] = useState<string | null>(null);
   const [exitoResena, setExitoResena] = useState<string | null>(null);
-  const [yaCalifico, setYaCalifico] = useState<boolean>(false);
+
+  const flatListRef = useRef<FlatList<MensajeRow> | null>(null);
 
   const esDocente =
     usuarioActual.rol_v5 === 'docente' || usuarioActual.rol === 'docente';
-
+  const esEstudiante = !esDocente && usuarioActual.rol_v5 !== 'admin';
   const nombreContraparte = esDocente
-    ? conversacion.nombre_alumno || 'Estudiante Verificado'
-    : conversacion.nombre_profesor || 'Profesor Fundaoboe';
+    ? conversacion.nombre_alumno || 'Estudiante verificado'
+    : conversacion.nombre_profesor || 'Profesor verificado';
 
-  const cargarHistorial = useCallback(async () => {
-    setCargando(true);
-    try {
-      const historial = await obtenerMensajes(conversacion.id);
-      setMensajes(historial);
-    } finally {
-      setCargando(false);
-    }
+  useEffect(() => {
+    let montado = true;
+    (async () => {
+      setCargando(true);
+      setErrorChat(null);
+      try {
+        const historial = await obtenerMensajes(conversacion.id);
+        if (montado) {
+          setMensajes(historial);
+        }
+      } catch (err) {
+        if (montado) {
+          setErrorChat(
+            err instanceof Error
+              ? err.message
+              : 'No se pudo cargar el historial de mensajes.'
+          );
+        }
+      } finally {
+        if (montado) setCargando(false);
+      }
+    })();
+
+    const unsub = suscribirMensajesConversacion(conversacion.id, (nuevo) => {
+      setMensajes((prev) => {
+        if (prev.some((m) => m.id === nuevo.id)) return prev;
+        return [...prev, nuevo];
+      });
+    });
+
+    return () => {
+      montado = false;
+      unsub();
+    };
   }, [conversacion.id]);
 
   useEffect(() => {
-    cargarHistorial();
-
-    const unsubscribe = suscribirMensajesConversacion(
-      conversacion.id,
-      (nuevoMensaje) => {
-        setMensajes((prev) => {
-          if (prev.some((m) => m.id === nuevoMensaje.id)) {
-            return prev;
-          }
-          return [...prev, nuevoMensaje];
-        });
-      }
-    );
-
-    return () => {
-      unsubscribe();
-    };
-  }, [conversacion.id, cargarHistorial]);
-
-  // Si es estudiante, verificar si ya había dejado una reseña previa a este profesor
-  useEffect(() => {
-    if (esDocente) return;
-    let activo = true;
+    if (!esEstudiante) return;
+    let montado = true;
     (async () => {
       try {
-        const resenasDocente = await listarResenasDocente(
-          conversacion.profesor_id
-        );
-        const mia = resenasDocente.find(
-          (r) => r.alumno_id === usuarioActual.id
-        );
-        if (activo && mia) {
-          setYaCalifico(true);
-          setEstrellas(mia.calificacion);
+        const resenas = await listarResenasDocente(conversacion.profesor_id);
+        const mia = resenas.find((r) => r.alumno_id === usuarioActual.id);
+        if (montado && mia) {
+          setResenaPropia(mia);
+          setCalificacion(mia.calificacion);
           setComentarioResena(mia.comentario);
         }
       } catch {
-        // Ignorar errores de precarga
+        // Silencioso en precarga de estado de botón
       }
     })();
     return () => {
-      activo = false;
+      montado = false;
     };
-  }, [esDocente, conversacion.profesor_id, usuarioActual.id]);
+  }, [esEstudiante, conversacion.profesor_id, usuarioActual.id]);
+
+  useEffect(() => {
+    if (mensajes.length > 0) {
+      setTimeout(() => {
+        flatListRef.current?.scrollToEnd({ animated: true });
+      }, 60);
+    }
+  }, [mensajes.length]);
 
   const handleEnviar = async () => {
-    if (!textoInput.trim() || enviando) return;
-    const contenido = textoInput.trim();
-    setTextoInput('');
+    const limpio = textoInput.trim();
+    if (!limpio || enviando) return;
     setEnviando(true);
-
+    setErrorChat(null);
     try {
-      const creado = await enviarMensaje(
+      const enviado = await enviarMensaje(
         conversacion.id,
         usuarioActual.id,
-        contenido,
+        limpio,
         usuarioActual.nombre_completo
       );
+      // ROB-02: limpiar input SOLO si el envío en Supabase fue exitoso
+      setTextoInput('');
       setMensajes((prev) => {
-        if (prev.some((m) => m.id === creado.id)) {
-          return prev;
-        }
-        return [...prev, creado];
+        if (prev.some((m) => m.id === enviado.id)) return prev;
+        return [...prev, enviado];
       });
+    } catch (err) {
+      setErrorChat(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo enviar tu mensaje. Tu texto se conservó para que reintentes.'
+      );
     } finally {
       setEnviando(false);
     }
   };
 
   const handlePublicarResena = async () => {
+    if (enviandoResena) return;
     setErrorResena(null);
     setExitoResena(null);
     setEnviandoResena(true);
-
     try {
-      await crearOActualizarResena({
+      const guardada = await crearOActualizarResena({
         profesorId: conversacion.profesor_id,
         alumnoId: usuarioActual.id,
         nombreAlumno: usuarioActual.nombre_completo,
+        esMenorAlumno: Boolean(usuarioActual.es_menor),
         areaCatedra: conversacion.area_interes || 'Cátedra Musical',
-        calificacion: estrellas,
+        calificacion,
         comentario: comentarioResena,
       });
-
-      setYaCalifico(true);
-      setMostrarCalificar(false);
-      setExitoResena(
-        '✓ ¡Gracias! Tu calificación y comentario ya quedaron visibles en el perfil del profesor.'
+      setResenaPropia(guardada);
+      setMostrarModalResena(false);
+      setExitoResena('¡Gracias! Tu reseña ya es visible en el perfil del profesor.');
+    } catch (err) {
+      setErrorResena(
+        err instanceof Error ? err.message : 'No se pudo guardar tu reseña.'
       );
-    } catch (err: unknown) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'No se pudo guardar tu calificación en este momento.';
-      setErrorResena(msg);
     } finally {
       setEnviandoResena(false);
     }
   };
 
-  const renderMensaje = ({ item }: { item: MensajeRow }) => {
-    const esMio = item.remitente_id === usuarioActual.id;
-
-    return (
-      <View
-        style={[
-          styles.bubbleWrapper,
-          esMio ? styles.bubbleWrapperRight : styles.bubbleWrapperLeft,
-        ]}
-      >
-        <View
-          style={[
-            styles.bubble,
-            esMio ? styles.bubbleRight : styles.bubbleLeft,
-          ]}
-        >
-          <Text
-            style={[
-              styles.bubbleAuthor,
-              esMio ? styles.bubbleAuthorRight : styles.bubbleAuthorLeft,
-            ]}
-          >
-            {esMio ? 'Tú' : item.nombre_remitente || nombreContraparte}
-          </Text>
-          <Text
-            style={[
-              styles.bubbleText,
-              esMio ? styles.bubbleTextRight : styles.bubbleTextLeft,
-            ]}
-          >
-            {item.contenido}
-          </Text>
-          <Text
-            style={[
-              styles.bubbleTime,
-              esMio ? styles.bubbleTimeRight : styles.bubbleTimeLeft,
-            ]}
-          >
-            {formatearHora(item.created_at)}
-          </Text>
-        </View>
-      </View>
-    );
-  };
-
   return (
     <KeyboardAvoidingView
-      style={styles.keyboardContainer}
+      style={styles.container}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      {/* Cabecera de la Sala de Chat */}
+      {/* Cabecera compacta de la sala */}
       <View style={styles.chatHeader}>
-        <TouchableOpacity style={styles.backBtn} onPress={onBack}>
-          <Text style={styles.backBtnText}>← Bandeja</Text>
+        <TouchableOpacity
+          style={styles.backIconBtn}
+          onPress={onBack}
+          accessibilityRole="button"
+          accessibilityLabel="Volver a mensajes"
+        >
+          <AppIcon name="back" size={20} color={THEME.surface} />
         </TouchableOpacity>
 
         <View style={{ flex: 1 }}>
-          <Text style={styles.counterpartTitle} numberOfLines={1}>
+          <Text style={styles.headerName} numberOfLines={1}>
             {nombreContraparte}
           </Text>
-          <Text style={styles.areaSubtitle} numberOfLines={1}>
-            🎼 {conversacion.area_interes || 'Cátedra Musical Fundaoboe'}
+          <Text style={styles.headerSub} numberOfLines={1}>
+            {conversacion.area_interes || 'Cátedra 100 % online'}
           </Text>
         </View>
 
-        {/* Botón Post-Clase para Estudiantes Verificados */}
-        {!esDocente && (
-          <TouchableOpacity
-            style={styles.rateClassBtn}
-            activeOpacity={0.85}
-            accessibilityRole="button"
-            accessibilityLabel="Calificar clase de 1 a 5 estrellas y dejar un comentario"
+        {esEstudiante && (
+          <AppButton
+            label={resenaPropia ? 'Editar reseña' : 'Calificar'}
+            variant="secondary"
+            icon="star"
+            compact
             onPress={() => {
               setErrorResena(null);
-              setExitoResena(null);
-              setMostrarCalificar((prev) => !prev);
+              setMostrarModalResena(true);
             }}
-          >
-            <Text style={styles.rateClassBtnText}>
-              {mostrarCalificar
-                ? '✕ Cerrar'
-                : yaCalifico
-                ? '★ Editar Reseña'
-                : '⭐ Calificar Clase'}
-            </Text>
-          </TouchableOpacity>
+          />
         )}
       </View>
 
-      {exitoResena && (
-        <View
-          style={styles.reviewSuccessBanner}
-          accessible
-          accessibilityRole="alert"
-        >
-          <Text style={styles.reviewSuccessText}>{exitoResena}</Text>
+      {exitoResena ? (
+        <View style={styles.successBanner} accessibilityRole="alert">
+          <AppIcon name="check" size={16} color={THEME.successText} />
+          <Text style={styles.successBannerText}>{exitoResena}</Text>
         </View>
-      )}
+      ) : null}
 
-      {/* Panel de Calificación Post-Clase (1 a 5 estrellas + comentario) */}
-      {!esDocente && mostrarCalificar && (
-        <ScrollView
-          style={styles.reviewPanelScroll}
-          contentContainerStyle={styles.reviewPanel}
-          keyboardShouldPersistTaps="handled"
-        >
-          <Text style={styles.reviewPanelTitle}>
-            ⭐ Finalizar y Calificar Clase con {nombreContraparte}
-          </Text>
-          <Text style={styles.reviewPanelSub}>
-            Tu calificación (1 a 5 estrellas) y comentario quedarán visibles en el perfil público del profesor.
-          </Text>
+      {errorChat ? (
+        <View style={styles.errorBanner} accessibilityRole="alert">
+          <Text style={styles.errorBannerText}>{errorChat}</Text>
+        </View>
+      ) : null}
 
-          <View style={styles.starsRow}>
-            {[1, 2, 3, 4, 5].map((valor) => {
-              const activo = valor <= estrellas;
-              return (
-                <TouchableOpacity
-                  key={valor}
-                  style={[styles.starBtn, activo && styles.starBtnActive]}
-                  activeOpacity={0.8}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Calificar con ${valor} ${
-                    valor === 1 ? 'estrella' : 'estrellas'
-                  }`}
-                  onPress={() => setEstrellas(valor)}
-                >
-                  <Text
-                    style={[
-                      styles.starBtnText,
-                      activo && styles.starBtnTextActive,
-                    ]}
-                  >
-                    ★
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-          <Text style={styles.starMeaningText}>
-            {ETIQUETA_ESTRELLAS[estrellas]}
-          </Text>
-
-          <TextInput
-            style={styles.reviewCommentInput}
-            placeholder="Cuéntanos cómo fue tu clase (mínimo 5 caracteres)..."
-            placeholderTextColor={THEME.borderSoft}
-            value={comentarioResena}
-            onChangeText={setComentarioResena}
-            multiline
-            maxLength={500}
-            accessibilityLabel="Comentario sobre la clase"
-          />
-
-          {errorResena && (
-            <View style={styles.reviewErrorBanner}>
-              <Text style={styles.reviewErrorText}>⚠ {errorResena}</Text>
-            </View>
-          )}
-
-          <TouchableOpacity
-            disabled={enviandoResena}
-            style={[
-              styles.publishReviewBtn,
-              enviandoResena && styles.publishReviewBtnDisabled,
-            ]}
-            activeOpacity={0.85}
-            onPress={handlePublicarResena}
-          >
-            {enviandoResena ? (
-              <ActivityIndicator size="small" color={THEME.navy} />
-            ) : (
-              <Text style={styles.publishReviewBtnText}>
-                {yaCalifico
-                  ? '✓ Actualizar Reseña en Perfil del Profesor'
-                  : '★ Publicar Calificación y Comentario'}
-              </Text>
-            )}
-          </TouchableOpacity>
-        </ScrollView>
-      )}
-
-      {/* Lista de Mensajes con FlatList */}
-      <View style={styles.messagesContainer}>
+      {/* Lista de mensajes */}
+      <View style={styles.messagesArea}>
         {cargando ? (
-          <View style={styles.loadingBox}>
+          <View style={styles.centerState}>
             <ActivityIndicator size="small" color={THEME.primary} />
-            <Text style={styles.loadingText}>Cargando mensajes...</Text>
+            <Text style={styles.stateText}>Cargando conversación...</Text>
+          </View>
+        ) : mensajes.length === 0 ? (
+          <View style={styles.centerState}>
+            <Text style={styles.emptyTitle}>Inicia la coordinación de tu clase</Text>
+            <Text style={styles.stateText}>
+              Escribe el primer mensaje para acordar horario y repertorio 100 % online.
+            </Text>
           </View>
         ) : (
           <FlatList
+            ref={flatListRef}
             data={mensajes}
             keyExtractor={(item) => item.id}
-            renderItem={renderMensaje}
-            contentContainerStyle={styles.flatListContent}
-            ListEmptyComponent={
-              <View style={styles.emptyBox}>
-                <Text style={styles.emptyBoxText}>
-                  Escribe el primer mensaje para coordinar tu clase de{' '}
-                  {conversacion.area_interes || 'música'}.
-                </Text>
-              </View>
-            }
+            contentContainerStyle={styles.listContent}
+            renderItem={({ item }) => {
+              const esMio = item.remitente_id === usuarioActual.id;
+              return (
+                <View
+                  style={[
+                    styles.bubble,
+                    esMio ? styles.bubbleMine : styles.bubbleOther,
+                  ]}
+                >
+                  <Text style={[styles.bubbleText, esMio && styles.bubbleTextMine]}>
+                    {item.contenido}
+                  </Text>
+                  <Text style={[styles.bubbleTime, esMio && styles.bubbleTimeMine]}>
+                    {formatearHoraCorta(item.created_at)}
+                  </Text>
+                </View>
+              );
+            }}
           />
         )}
       </View>
 
-      {/* Barra Inferior de Entrada de Mensaje */}
+      {/* Barra de envío */}
       <View style={styles.inputBar}>
         <TextInput
           style={styles.textInput}
-          placeholder="Escribe un mensaje académico..."
-          placeholderTextColor={THEME.borderSoft}
           value={textoInput}
-          onChangeText={setTextoInput}
-          multiline
+          onChangeText={(t) => {
+            setTextoInput(t);
+            if (errorChat) setErrorChat(null);
+          }}
+          placeholder="Escribe un mensaje..."
+          placeholderTextColor={THEME.textSubtle}
+          maxLength={MAX_CHAT_MESSAGE_LENGTH}
+          returnKeyType="send"
+          onSubmitEditing={handleEnviar}
+          accessibilityLabel="Escribir mensaje"
         />
-        <TouchableOpacity
+        <AppButton
+          label="Enviar"
+          variant="primary"
+          icon="send"
+          compact
+          loading={enviando}
+          loadingLabel="..."
           disabled={!textoInput.trim() || enviando}
-          style={[
-            styles.sendBtn,
-            (!textoInput.trim() || enviando) && styles.sendBtnDisabled,
-          ]}
-          activeOpacity={0.85}
           onPress={handleEnviar}
-        >
-          <Text style={styles.sendBtnText}>
-            {enviando ? '...' : 'Enviar →'}
-          </Text>
-        </TouchableOpacity>
+        />
       </View>
+
+      {/* Modal limpio de reseña */}
+      <Modal
+        visible={mostrarModalResena}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setMostrarModalResena(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalBox}>
+            <ReviewFormCard
+              title={
+                resenaPropia
+                  ? `Editar reseña para ${nombreContraparte}`
+                  : `Calificar clase con ${nombreContraparte}`
+              }
+              calificacion={calificacion}
+              comentario={comentarioResena}
+              areaSeleccionada={conversacion.area_interes || 'Cátedra Musical'}
+              enviando={enviandoResena}
+              errorTexto={errorResena}
+              submitLabel={resenaPropia ? 'Guardar cambios' : 'Publicar reseña'}
+              onChangeCalificacion={setCalificacion}
+              onChangeComentario={(t) => {
+                setComentarioResena(t);
+                if (errorResena) setErrorResena(null);
+              }}
+              onSubmit={handlePublicarResena}
+              onCancel={() => setMostrarModalResena(false)}
+            />
+          </View>
+        </View>
+      </Modal>
     </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  keyboardContainer: {
+  container: {
     flex: 1,
-    backgroundColor: THEME.background,
+    backgroundColor: THEME.surface,
+    borderRadius: RADII.lg,
+    borderWidth: 1,
+    borderColor: THEME.borderUi,
+    overflow: 'hidden',
+    ...SHADOWS.card,
   },
   chatHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: THEME.navy,
-    borderRadius: 14,
-    padding: 14,
-    marginBottom: 10,
     gap: 10,
-    flexWrap: 'wrap',
-  },
-  backBtn: {
-    backgroundColor: THEME.primaryHover,
-    borderWidth: 1,
-    borderColor: THEME.gold,
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-  },
-  backBtnText: {
-    color: THEME.gold,
-    fontSize: 12,
-    fontWeight: '900',
-  },
-  counterpartTitle: {
-    color: THEME.surface,
-    fontSize: 15.5,
-    fontWeight: '900',
-  },
-  areaSubtitle: {
-    color: THEME.gold,
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  rateClassBtn: {
-    backgroundColor: THEME.gold,
-    borderRadius: 8,
-    paddingHorizontal: 11,
-    paddingVertical: 7,
-  },
-  rateClassBtnText: {
-    color: THEME.navy,
-    fontSize: 11.5,
-    fontWeight: '900',
-  },
-  reviewSuccessBanner: {
-    backgroundColor: THEME.successTint,
-    borderWidth: 1.5,
-    borderColor: THEME.success,
-    borderRadius: 10,
-    padding: 10,
-    marginBottom: 10,
-  },
-  reviewSuccessText: {
-    color: THEME.successText,
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  reviewPanelScroll: {
-    maxHeight: 300,
-    marginBottom: 10,
-  },
-  reviewPanel: {
-    backgroundColor: THEME.surface,
-    borderWidth: 1.5,
-    borderColor: THEME.primary,
-    borderRadius: 14,
-    padding: 14,
-  },
-  reviewPanelTitle: {
-    color: THEME.textTitle,
-    fontSize: 14,
-    fontWeight: '900',
-    marginBottom: 4,
-  },
-  reviewPanelSub: {
-    color: THEME.textMuted,
-    fontSize: 12,
-    lineHeight: 17,
-    marginBottom: 10,
-  },
-  starsRow: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 8,
-    marginBottom: 6,
-  },
-  starBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 10,
-    backgroundColor: THEME.background,
-    borderWidth: 1.5,
-    borderColor: THEME.borderSoft,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  starBtnActive: {
     backgroundColor: THEME.navy,
-    borderColor: THEME.gold,
-  },
-  starBtnText: {
-    fontSize: 20,
-    color: THEME.borderSoft,
-  },
-  starBtnTextActive: {
-    color: THEME.gold,
-  },
-  starMeaningText: {
-    color: THEME.primary,
-    fontSize: 12,
-    fontWeight: '900',
-    textAlign: 'center',
-    marginBottom: 10,
-  },
-  reviewCommentInput: {
-    backgroundColor: THEME.background,
-    borderWidth: 1.5,
-    borderColor: THEME.borderUi,
-    borderRadius: 10,
     paddingHorizontal: 12,
-    paddingVertical: 9,
-    color: THEME.textTitle,
-    fontSize: 13,
-    minHeight: 70,
-    textAlignVertical: 'top',
-    marginBottom: 10,
+    paddingVertical: 10,
   },
-  reviewErrorBanner: {
-    backgroundColor: THEME.dangerTint,
-    borderWidth: 1,
-    borderColor: THEME.danger,
-    borderRadius: 8,
-    padding: 8,
-    marginBottom: 10,
-  },
-  reviewErrorText: {
-    color: THEME.dangerText,
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  publishReviewBtn: {
-    backgroundColor: THEME.gold,
-    borderWidth: 1.5,
-    borderColor: THEME.navy,
-    borderRadius: 10,
-    paddingVertical: 12,
+  backIconBtn: {
+    width: LAYOUT.minTapTarget,
+    height: LAYOUT.minTapTarget,
+    borderRadius: RADII.sm,
+    backgroundColor: THEME.navySurface,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  publishReviewBtnDisabled: {
-    opacity: 0.55,
+  headerName: {
+    color: THEME.surface,
+    fontSize: 15,
+    fontWeight: '700',
   },
-  publishReviewBtnText: {
-    color: THEME.navy,
-    fontSize: 13,
-    fontWeight: '900',
+  headerSub: {
+    color: THEME.gold,
+    fontSize: 12,
+    fontWeight: '500',
+    marginTop: 1,
   },
-  messagesContainer: {
-    flex: 1,
-    backgroundColor: THEME.surface,
-    borderRadius: 16,
-    borderWidth: 1.5,
-    borderColor: THEME.borderUi,
-    padding: 14,
-    minHeight: 240,
-    marginBottom: 12,
-  },
-  flatListContent: {
-    paddingVertical: 6,
-    gap: 10,
-  },
-  loadingBox: {
-    paddingVertical: 40,
-    alignItems: 'center',
-  },
-  loadingText: {
-    color: THEME.textMuted,
-    fontSize: 12.5,
-    marginTop: 8,
-  },
-  emptyBox: {
-    paddingVertical: 32,
-    alignItems: 'center',
-  },
-  emptyBoxText: {
-    color: THEME.textMuted,
-    fontSize: 13,
-    textAlign: 'center',
-    lineHeight: 19,
-  },
-  bubbleWrapper: {
+  successBanner: {
     flexDirection: 'row',
-    marginVertical: 4,
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: THEME.successTint,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
   },
-  bubbleWrapperRight: {
-    justifyContent: 'flex-end',
+  successBannerText: {
+    flex: 1,
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: THEME.successText,
   },
-  bubbleWrapperLeft: {
-    justifyContent: 'flex-start',
+  errorBanner: {
+    backgroundColor: THEME.dangerTint,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  errorBannerText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: THEME.dangerText,
+  },
+  messagesArea: {
+    flex: 1,
+    backgroundColor: THEME.background,
+  },
+  listContent: {
+    padding: 14,
+    gap: 8,
+  },
+  centerState: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+    gap: 6,
+  },
+  emptyTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: THEME.textTitle,
+  },
+  stateText: {
+    fontSize: 13,
+    color: THEME.textMuted,
+    textAlign: 'center',
+    maxWidth: 320,
+    lineHeight: 19,
   },
   bubble: {
     maxWidth: '82%',
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
+    borderRadius: RADII.md,
+    paddingHorizontal: 13,
+    paddingVertical: 9,
   },
-  bubbleRight: {
+  bubbleMine: {
+    alignSelf: 'flex-end',
     backgroundColor: THEME.primary,
-    borderBottomRightRadius: 4,
   },
-  bubbleLeft: {
-    backgroundColor: THEME.surfaceSub,
+  bubbleOther: {
+    alignSelf: 'flex-start',
+    backgroundColor: THEME.surface,
     borderWidth: 1,
     borderColor: THEME.borderSoft,
-    borderBottomLeftRadius: 4,
-  },
-  bubbleAuthor: {
-    fontSize: 10.5,
-    fontWeight: '900',
-    marginBottom: 3,
-  },
-  bubbleAuthorRight: {
-    color: THEME.gold,
-  },
-  bubbleAuthorLeft: {
-    color: THEME.primary,
   },
   bubbleText: {
-    fontSize: 13.5,
-    lineHeight: 19,
+    fontSize: 14,
+    color: THEME.textBody,
+    lineHeight: 20,
   },
-  bubbleTextRight: {
+  bubbleTextMine: {
     color: THEME.surface,
-    fontWeight: '600',
-  },
-  bubbleTextLeft: {
-    color: THEME.textTitle,
-    fontWeight: '600',
   },
   bubbleTime: {
-    fontSize: 10,
+    fontSize: 10.5,
+    color: THEME.textSubtle,
     marginTop: 4,
-    textAlign: 'right',
+    alignSelf: 'flex-end',
   },
-  bubbleTimeRight: {
+  bubbleTimeMine: {
     color: THEME.surfaceSub,
-  },
-  bubbleTimeLeft: {
-    color: THEME.textMuted,
   },
   inputBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: THEME.surface,
-    borderWidth: 1.5,
-    borderColor: THEME.borderUi,
-    borderRadius: 14,
-    padding: 8,
     gap: 8,
+    padding: 10,
+    backgroundColor: THEME.surface,
+    borderTopWidth: 1,
+    borderTopColor: THEME.borderSoft,
   },
   textInput: {
     flex: 1,
+    minHeight: LAYOUT.minTapTarget,
     backgroundColor: THEME.background,
     borderWidth: 1,
-    borderColor: THEME.borderSoft,
-    borderRadius: 10,
+    borderColor: THEME.borderUi,
+    borderRadius: RADII.md,
     paddingHorizontal: 12,
-    paddingVertical: 10,
-    color: THEME.textTitle,
-    fontSize: 13.5,
-    maxHeight: 90,
+    paddingVertical: 8,
+    fontSize: 14,
+    color: THEME.textBody,
   },
-  sendBtn: {
-    backgroundColor: THEME.primary,
-    borderRadius: 10,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    alignItems: 'center',
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(10, 25, 47, 0.55)',
     justifyContent: 'center',
+    alignItems: 'center',
+    padding: 16,
   },
-  sendBtnDisabled: {
-    backgroundColor: THEME.borderSoft,
-  },
-  sendBtnText: {
-    color: THEME.surface,
-    fontSize: 13,
-    fontWeight: '900',
+  modalBox: {
+    width: '100%',
+    maxWidth: 480,
   },
 });
