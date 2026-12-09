@@ -51,9 +51,12 @@ export default function StudentTeachersScreen({
   const [busquedaInput, setBusquedaInput] = useState<string>('');
   const [busquedaDebounced, setBusquedaDebounced] = useState<string>('');
   const [areaSeleccionada, setAreaSeleccionada] = useState<string>('Todas');
+  const [otraCatedraInput, setOtraCatedraInput] = useState<string>('');
+  const [otraCatedraDebounced, setOtraCatedraDebounced] = useState<string>('');
   const [searchFocused, setSearchFocused] = useState<boolean>(false);
 
   const reqSeqRef = useRef(0);
+  const otraCatedraRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
 
   // ROB-03: Debounce de 300 ms para no disparar 2 queries a Supabase por cada letra
   useEffect(() => {
@@ -63,15 +66,26 @@ export default function StudentTeachersScreen({
     return () => clearTimeout(timer);
   }, [busquedaInput]);
 
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setOtraCatedraDebounced(otraCatedraInput.trim());
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [otraCatedraInput]);
+
   const cargarProfesores = useCallback(async () => {
     const reqId = ++reqSeqRef.current;
     setCargando(true);
     setErrorCarga(null);
     try {
+      const terminoOtro =
+        areaSeleccionada === 'Otro' ? otraCatedraDebounced : '';
       const terminoArea =
         busquedaDebounced.length > 0
           ? busquedaDebounced
-          : areaSeleccionada !== 'Todas'
+          : terminoOtro.length > 0
+          ? terminoOtro
+          : areaSeleccionada !== 'Todas' && areaSeleccionada !== 'Otro'
           ? areaSeleccionada
           : undefined;
 
@@ -106,7 +120,7 @@ export default function StudentTeachersScreen({
         setCargando(false);
       }
     }
-  }, [areaSeleccionada, busquedaDebounced]);
+  }, [areaSeleccionada, busquedaDebounced, otraCatedraDebounced]);
 
   useEffect(() => {
     cargarProfesores();
@@ -115,10 +129,15 @@ export default function StudentTeachersScreen({
   const limpiarFiltros = () => {
     setBusquedaInput('');
     setBusquedaDebounced('');
+    setOtraCatedraInput('');
+    setOtraCatedraDebounced('');
     setAreaSeleccionada('Todas');
   };
 
-  const hayFiltros = busquedaInput.trim().length > 0 || areaSeleccionada !== 'Todas';
+  const hayFiltros =
+    busquedaInput.trim().length > 0 ||
+    otraCatedraInput.trim().length > 0 ||
+    areaSeleccionada !== 'Todas';
 
   return (
     <View style={styles.container}>
@@ -126,7 +145,7 @@ export default function StudentTeachersScreen({
         <Text style={styles.welcomeText}>Hola, {nombreEstudiante}</Text>
         <Text style={styles.title}>Directorio de cátedras y profesores</Text>
         <Text style={styles.subtitle}>
-          Docentes verificados por Fundaoboe en modalidad 100 % online.
+          Docentes verificados y acreditados por Fundaoboe.
         </Text>
       </View>
 
@@ -160,20 +179,28 @@ export default function StudentTeachersScreen({
         )}
       </View>
 
-      {/* UX-05: Chips de las 8 cátedras en carrusel horizontal compacto */}
+      {/* UX-05: Chips de las 8 cátedras + Otro en carrusel horizontal compacto */}
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.chipsScroll}
         style={styles.chipsBar}
       >
-        {['Todas', ...AREAS_CATEDRAS_OFICIALES].map((area) => {
+        {['Todas', ...AREAS_CATEDRAS_OFICIALES, 'Otro'].map((area) => {
           const active = areaSeleccionada === area;
           return (
             <TouchableOpacity
               key={area}
               style={[styles.chip, active && styles.chipActive]}
-              onPress={() => setAreaSeleccionada(area)}
+              onPress={() => {
+                setAreaSeleccionada(area);
+                if (area === 'Otro') {
+                  setTimeout(() => otraCatedraRef.current?.focus(), 60);
+                } else {
+                  setOtraCatedraInput('');
+                  setOtraCatedraDebounced('');
+                }
+              }}
               accessibilityRole="button"
               accessibilityState={{ selected: active }}
             >
@@ -184,6 +211,36 @@ export default function StudentTeachersScreen({
           );
         })}
       </ScrollView>
+
+      {areaSeleccionada === 'Otro' && (
+        <View style={[styles.searchBox, styles.otroSearchBox]}>
+          <AppIcon name="music" size={16} color={THEME.primary} />
+          <TextInput
+            ref={otraCatedraRef}
+            style={styles.searchInput}
+            value={otraCatedraInput}
+            onChangeText={setOtraCatedraInput}
+            placeholder="Escribe otra cátedra (ej. Arpa, Flauta...)"
+            placeholderTextColor={THEME.textSubtle}
+            autoFocus
+            returnKeyType="search"
+            accessibilityLabel="Filtrar por otra cátedra personalizada"
+          />
+          {otraCatedraInput.length > 0 && (
+            <TouchableOpacity
+              style={styles.clearBtn}
+              onPress={() => {
+                setOtraCatedraInput('');
+                setOtraCatedraDebounced('');
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Limpiar cátedra personalizada"
+            >
+              <AppIcon name="close" size={16} color={THEME.textMuted} />
+            </TouchableOpacity>
+          )}
+        </View>
+      )}
 
       {cargando && docentes.length === 0 ? (
         <SkeletonCardList count={3} />
@@ -330,6 +387,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   chipsBar: {
+    marginBottom: 14,
+  },
+  otroSearchBox: {
+    borderColor: THEME.primary,
     marginBottom: 14,
   },
   chipsScroll: {

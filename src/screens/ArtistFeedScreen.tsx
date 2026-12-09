@@ -5,11 +5,12 @@
  * verificados por Fundaoboe (biografía, trayectoria y muestras de audio/video).
  * Cumplimiento LOPNNA: sin comentarios públicos abiertos ni mensajería entre alumnos.
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -36,6 +37,14 @@ export interface ArtistFeedScreenProps {
 
 type ModoMuro = 'explorar' | 'siguiendo';
 
+function normalizarSinAcentos(texto: string): string {
+  return (texto || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
 function obtenerIniciales(nombre: string): string {
   const limpio = nombre.replace(/^(Prof\.?|Mtro\.?)\s*/i, '').trim();
   const partes = limpio.split(/\s+/);
@@ -54,9 +63,11 @@ export default function ArtistFeedScreen({
 }: ArtistFeedScreenProps) {
   const [modo, setModo] = useState<ModoMuro>('explorar');
   const [catedraFiltro, setCatedraFiltro] = useState<string>('Todas');
+  const [otroBusqueda, setOtroBusqueda] = useState<string>('');
   const [docentes, setDocentes] = useState<DocenteCatalogoItem[]>([]);
   const [cargando, setCargando] = useState<boolean>(true);
   const [errorCarga, setErrorCarga] = useState<string | null>(null);
+  const otroInputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
 
   const cargarMuro = async () => {
     setCargando(true);
@@ -88,9 +99,21 @@ export default function ArtistFeedScreen({
   const followedSet = useMemo(() => new Set(followedTeacherIds), [followedTeacherIds]);
 
   const artistasVisibles = useMemo(() => {
+    const terminoOtro = normalizarSinAcentos(otroBusqueda);
     return docentes.filter((d) => {
       if (modo === 'siguiendo' && !followedSet.has(d.profesor_id)) {
         return false;
+      }
+      if (catedraFiltro === 'Otro') {
+        if (!terminoOtro) return true;
+        const campos = [
+          d.areaPrincipal,
+          ...(d.areasCertificadas || []),
+          ...(d.instrumentos || []),
+          d.bio || '',
+          d.nombre || '',
+        ];
+        return campos.some((c) => normalizarSinAcentos(c).includes(terminoOtro));
       }
       if (catedraFiltro !== 'Todas') {
         const matchArea =
@@ -100,7 +123,175 @@ export default function ArtistFeedScreen({
       }
       return true;
     });
-  }, [docentes, modo, followedSet, catedraFiltro]);
+  }, [docentes, modo, followedSet, catedraFiltro, otroBusqueda]);
+
+  const gruposPorCategoria = useMemo(() => {
+    const mapa = new Map<string, DocenteCatalogoItem[]>();
+    for (const d of artistasVisibles) {
+      const cat = (d.areaPrincipal || 'Otras cátedras').trim();
+      const lista = mapa.get(cat);
+      if (lista) {
+        lista.push(d);
+      } else {
+        mapa.set(cat, [d]);
+      }
+    }
+    return Array.from(mapa.entries()).map(([categoria, items]) => ({
+      categoria,
+      items,
+    }));
+  }, [artistasVisibles]);
+
+  const activarCategoria = (categoria: string) => {
+    if (AREAS_CATEDRAS_OFICIALES.includes(categoria)) {
+      setCatedraFiltro(categoria);
+      setOtroBusqueda('');
+    } else {
+      setCatedraFiltro('Otro');
+      setOtroBusqueda(categoria);
+    }
+  };
+
+  const renderDocenteCard = (docente: DocenteCatalogoItem) => {
+    const esMuroPropio =
+      Boolean(currentUserId) && docente.profesor_id === currentUserId;
+    const seguido = followedSet.has(docente.profesor_id);
+    const procesando = togglingTeacherId === docente.profesor_id;
+    const totalMuestras = docente.muestrasMultimedia?.length || 0;
+    const esMuroPrivado = docente.muroPublico === false;
+
+    return (
+      <View key={docente.id} style={styles.postCard}>
+        {/* Cabecera del Artista (estilo editorial limpio) */}
+        <View style={styles.postHeader}>
+          <TouchableOpacity
+            style={styles.authorTap}
+            disabled={!onSelectTeacher && !(esMuroPropio && onEditOwnWall)}
+            onPress={() => {
+              if (esMuroPropio && onEditOwnWall) {
+                onEditOwnWall();
+              } else if (onSelectTeacher) {
+                onSelectTeacher(docente);
+              }
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={
+              esMuroPropio
+                ? 'Editar tu muro de artista'
+                : `Ver muro completo de ${docente.nombre}`
+            }
+          >
+            <View style={styles.avatar}>
+              <Text style={styles.avatarText}>{obtenerIniciales(docente.nombre)}</Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <View style={styles.nameRow}>
+                <Text style={styles.authorName} numberOfLines={1}>
+                  {docente.nombre}
+                </Text>
+                <AppIcon name="shield" size={14} color={THEME.primary} />
+              </View>
+              <View style={styles.metaRow}>
+                <Text style={styles.authorMeta}>{docente.areaPrincipal}</Text>
+                {esMuroPrivado && (
+                  <View style={styles.privateWallTag}>
+                    <AppIcon name="lock" size={11} color={THEME.textMuted} />
+                    <Text style={styles.privateWallTagText}>Muro solo comunidad</Text>
+                  </View>
+                )}
+              </View>
+            </View>
+          </TouchableOpacity>
+
+          {esMuroPropio ? (
+            <View style={styles.ownBadge}>
+              <Text style={styles.ownBadgeText}>Tu muro</Text>
+            </View>
+          ) : (
+            <TouchableOpacity
+              style={[
+                styles.followBtn,
+                seguido && styles.followBtnActive,
+                procesando && styles.followBtnDisabled,
+              ]}
+              disabled={procesando}
+              onPress={() => onToggleFollow(docente.profesor_id)}
+              accessibilityRole="button"
+              accessibilityLabel={
+                seguido
+                  ? `Dejar de seguir a ${docente.nombre}`
+                  : `Seguir a ${docente.nombre}`
+              }
+            >
+              <AppIcon
+                name={seguido ? 'heartFilled' : 'heart'}
+                size={14}
+                color={seguido ? THEME.surface : THEME.primary}
+              />
+              <Text
+                style={[
+                  styles.followBtnText,
+                  seguido && styles.followBtnTextActive,
+                ]}
+              >
+                {seguido ? 'Siguiendo' : 'Seguir'}
+              </Text>
+            </TouchableOpacity>
+          )}
+        </View>
+
+        {/* Biografía y Cátedras */}
+        <Text style={styles.postBio}>{docente.bio}</Text>
+
+        {docente.areasCertificadas.length > 1 && (
+          <View style={styles.miniChips}>
+            {docente.areasCertificadas.map((a) => (
+              <View key={a} style={styles.miniChip}>
+                <Text style={styles.miniChipText}>{a}</Text>
+              </View>
+            ))}
+          </View>
+        )}
+
+        {/* Muestras multimedia y trayectoria (si tiene) */}
+        {(totalMuestras > 0 || Boolean(docente.trayectoria?.trim())) && (
+          <View style={styles.mediaEmbedWrap}>
+            <ArtistMediaWall
+              trayectoria={docente.trayectoria}
+              muestras={docente.muestrasMultimedia || []}
+              hideWhenEmpty
+            />
+          </View>
+        )}
+
+        {/* Pie de acción limpia */}
+        <View style={styles.postFooter}>
+          <Text style={styles.footerHint}>
+            {totalMuestras > 0
+              ? `${totalMuestras} muestra${totalMuestras === 1 ? '' : 's'} publicada${totalMuestras === 1 ? '' : 's'}`
+              : docente.nivel_docente}
+          </Text>
+          {esMuroPropio && onEditOwnWall ? (
+            <AppButton
+              label="Editar mi muro"
+              variant="secondary"
+              icon="user"
+              compact
+              onPress={onEditOwnWall}
+            />
+          ) : viewerRole === 'estudiante' && onSelectTeacher ? (
+            <AppButton
+              label="Ver perfil y chat"
+              variant="secondary"
+              icon="chat"
+              compact
+              onPress={() => onSelectTeacher(docente)}
+            />
+          ) : null}
+        </View>
+      </View>
+    );
+  };
 
   return (
     <View style={styles.container}>
@@ -169,13 +360,20 @@ export default function ArtistFeedScreen({
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.filterRow}
       >
-        {['Todas', ...AREAS_CATEDRAS_OFICIALES].map((area) => {
+        {['Todas', ...AREAS_CATEDRAS_OFICIALES, 'Otro'].map((area) => {
           const active = catedraFiltro === area;
           return (
             <TouchableOpacity
               key={area}
               style={[styles.filterChip, active && styles.filterChipActive]}
-              onPress={() => setCatedraFiltro(area)}
+              onPress={() => {
+                setCatedraFiltro(area);
+                if (area === 'Otro') {
+                  setTimeout(() => otroInputRef.current?.focus(), 60);
+                } else {
+                  setOtroBusqueda('');
+                }
+              }}
               accessibilityRole="button"
               accessibilityState={{ selected: active }}
             >
@@ -188,6 +386,33 @@ export default function ArtistFeedScreen({
           );
         })}
       </ScrollView>
+
+      {catedraFiltro === 'Otro' && (
+        <View style={styles.otroSearchBox}>
+          <AppIcon name="search" size={16} color={THEME.primary} />
+          <TextInput
+            ref={otroInputRef}
+            style={styles.otroSearchInput}
+            value={otroBusqueda}
+            onChangeText={setOtroBusqueda}
+            placeholder="Escribe otra cátedra (ej. Arpa, Piano, Clarinete)..."
+            placeholderTextColor={THEME.textSubtle}
+            autoFocus
+            returnKeyType="search"
+            accessibilityLabel="Buscar otra cátedra o artista"
+          />
+          {otroBusqueda.length > 0 && (
+            <TouchableOpacity
+              style={styles.otroClearBtn}
+              onPress={() => setOtroBusqueda('')}
+              accessibilityRole="button"
+              accessibilityLabel="Limpiar búsqueda"
+            >
+              <AppIcon name="close" size={15} color={THEME.textMuted} />
+            </TouchableOpacity>
+          )}
+        </View>
+      )}
 
       {cargando ? (
         <SkeletonCardList count={3} />
@@ -221,7 +446,7 @@ export default function ArtistFeedScreen({
               : 'Prueba cambiando el filtro de cátedra para descubrir más profesores acreditados.'}
           </Text>
           <AppButton
-            label={modo === 'siguiendo' ? 'Ir a Explorar artistas' : 'Ver todas las cátedras'}
+            label={modo === 'siguiendo' ? 'Ir a Explorar artistas' : 'Ver todas las categorías'}
             variant="primary"
             compact
             onPress={() => {
@@ -229,145 +454,54 @@ export default function ArtistFeedScreen({
                 setModo('explorar');
               } else {
                 setCatedraFiltro('Todas');
+                setOtroBusqueda('');
               }
             }}
           />
         </View>
+      ) : catedraFiltro === 'Todas' ? (
+        <View style={styles.feedList}>
+          {gruposPorCategoria.map(({ categoria, items }) => (
+            <View key={categoria} style={styles.categoryGroup}>
+              <View style={styles.categoryHeader}>
+                <Text style={styles.categoryHeaderTitle}>
+                  {categoria} · {items.length}{' '}
+                  {items.length === 1 ? 'artista' : 'artistas'}
+                </Text>
+                <TouchableOpacity
+                  style={styles.categoryFilterBtn}
+                  onPress={() => activarCategoria(categoria)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Filtrar por ${categoria}`}
+                >
+                  <Text style={styles.categoryFilterBtnText}>Filtrar</Text>
+                </TouchableOpacity>
+              </View>
+              <View style={styles.feedList}>{items.map(renderDocenteCard)}</View>
+            </View>
+          ))}
+        </View>
       ) : (
         <View style={styles.feedList}>
-          {artistasVisibles.map((docente) => {
-            const esMuroPropio =
-              Boolean(currentUserId) && docente.profesor_id === currentUserId;
-            const seguido = followedSet.has(docente.profesor_id);
-            const procesando = togglingTeacherId === docente.profesor_id;
-            const totalMuestras = docente.muestrasMultimedia?.length || 0;
-
-            return (
-              <View key={docente.id} style={styles.postCard}>
-                {/* Cabecera del Artista (estilo editorial limpio) */}
-                <View style={styles.postHeader}>
-                  <TouchableOpacity
-                    style={styles.authorTap}
-                    disabled={!onSelectTeacher && !(esMuroPropio && onEditOwnWall)}
-                    onPress={() => {
-                      if (esMuroPropio && onEditOwnWall) {
-                        onEditOwnWall();
-                      } else if (onSelectTeacher) {
-                        onSelectTeacher(docente);
-                      }
-                    }}
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      esMuroPropio
-                        ? 'Editar tu muro de artista'
-                        : `Ver muro completo de ${docente.nombre}`
-                    }
-                  >
-                    <View style={styles.avatar}>
-                      <Text style={styles.avatarText}>
-                        {obtenerIniciales(docente.nombre)}
-                      </Text>
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <View style={styles.nameRow}>
-                        <Text style={styles.authorName} numberOfLines={1}>
-                          {docente.nombre}
-                        </Text>
-                        <AppIcon name="shield" size={14} color={THEME.primary} />
-                      </View>
-                      <Text style={styles.authorMeta}>{docente.areaPrincipal}</Text>
-                    </View>
-                  </TouchableOpacity>
-
-                  {esMuroPropio ? (
-                    <View style={styles.ownBadge}>
-                      <Text style={styles.ownBadgeText}>Tu muro</Text>
-                    </View>
-                  ) : (
-                    <TouchableOpacity
-                      style={[
-                        styles.followBtn,
-                        seguido && styles.followBtnActive,
-                        procesando && styles.followBtnDisabled,
-                      ]}
-                      disabled={procesando}
-                      onPress={() => onToggleFollow(docente.profesor_id)}
-                      accessibilityRole="button"
-                      accessibilityLabel={
-                        seguido
-                          ? `Dejar de seguir a ${docente.nombre}`
-                          : `Seguir a ${docente.nombre}`
-                      }
-                    >
-                      <AppIcon
-                        name={seguido ? 'heartFilled' : 'heart'}
-                        size={14}
-                        color={seguido ? THEME.surface : THEME.primary}
-                      />
-                      <Text
-                        style={[
-                          styles.followBtnText,
-                          seguido && styles.followBtnTextActive,
-                        ]}
-                      >
-                        {seguido ? 'Siguiendo' : 'Seguir'}
-                      </Text>
-                    </TouchableOpacity>
-                  )}
-                </View>
-
-                {/* Biografía y Cátedras */}
-                <Text style={styles.postBio}>{docente.bio}</Text>
-
-                {docente.areasCertificadas.length > 1 && (
-                  <View style={styles.miniChips}>
-                    {docente.areasCertificadas.map((a) => (
-                      <View key={a} style={styles.miniChip}>
-                        <Text style={styles.miniChipText}>{a}</Text>
-                      </View>
-                    ))}
-                  </View>
-                )}
-
-                {/* Muestras multimedia y trayectoria (si tiene) */}
-                {(totalMuestras > 0 || Boolean(docente.trayectoria?.trim())) && (
-                  <View style={styles.mediaEmbedWrap}>
-                    <ArtistMediaWall
-                      trayectoria={docente.trayectoria}
-                      muestras={docente.muestrasMultimedia || []}
-                      hideWhenEmpty
-                    />
-                  </View>
-                )}
-
-                {/* Pie de acción limpia */}
-                <View style={styles.postFooter}>
-                  <Text style={styles.footerHint}>
-                    {totalMuestras > 0
-                      ? `${totalMuestras} muestra${totalMuestras === 1 ? '' : 's'} publicada${totalMuestras === 1 ? '' : 's'}`
-                      : docente.nivel_docente}
-                  </Text>
-                  {esMuroPropio && onEditOwnWall ? (
-                    <AppButton
-                      label="Editar mi muro"
-                      variant="secondary"
-                      icon="user"
-                      compact
-                      onPress={onEditOwnWall}
-                    />
-                  ) : viewerRole === 'estudiante' && onSelectTeacher ? (
-                    <AppButton
-                      label="Ver perfil y chat"
-                      variant="secondary"
-                      icon="chat"
-                      compact
-                      onPress={() => onSelectTeacher(docente)}
-                    />
-                  ) : null}
-                </View>
-              </View>
-            );
-          })}
+          <View style={styles.activeFilterBar}>
+            <Text style={styles.activeFilterText} numberOfLines={1}>
+              {catedraFiltro === 'Otro'
+                ? otroBusqueda.trim()
+                  ? `Búsqueda: "${otroBusqueda.trim()}"`
+                  : 'Mostrando todas las cátedras (escribe para filtrar)'
+                : `Categoría: ${catedraFiltro}`}
+            </Text>
+            <AppButton
+              label="Ver todas las categorías"
+              variant="secondary"
+              compact
+              onPress={() => {
+                setCatedraFiltro('Todas');
+                setOtroBusqueda('');
+              }}
+            />
+          </View>
+          {artistasVisibles.map(renderDocenteCard)}
         </View>
       )}
     </View>
@@ -466,6 +600,106 @@ const styles = StyleSheet.create({
   },
   filterChipTextActive: {
     color: THEME.surface,
+  },
+  otroSearchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: THEME.surface,
+    borderWidth: 1.5,
+    borderColor: THEME.primary,
+    borderRadius: RADII.md,
+    minHeight: LAYOUT.minTapTarget,
+    paddingLeft: 12,
+    paddingRight: 4,
+  },
+  otroSearchInput: {
+    flex: 1,
+    fontSize: 14,
+    color: THEME.textBody,
+    paddingVertical: 9,
+  },
+  otroClearBtn: {
+    width: LAYOUT.minTapTarget,
+    height: LAYOUT.minTapTarget,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  categoryGroup: {
+    gap: 10,
+  },
+  categoryHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    backgroundColor: THEME.surfaceSub,
+    borderWidth: 1,
+    borderColor: THEME.borderUi,
+    borderRadius: RADII.md,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  categoryHeaderTitle: {
+    flex: 1,
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: THEME.navy,
+  },
+  categoryFilterBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADII.pill,
+    backgroundColor: THEME.surface,
+    borderWidth: 1,
+    borderColor: THEME.primary,
+  },
+  categoryFilterBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: THEME.primary,
+  },
+  activeFilterBar: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    backgroundColor: THEME.surface,
+    borderWidth: 1,
+    borderColor: THEME.borderUi,
+    borderRadius: RADII.md,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  activeFilterText: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '600',
+    color: THEME.textTitle,
+  },
+  metaRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 2,
+  },
+  privateWallTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: THEME.background,
+    borderWidth: 1,
+    borderColor: THEME.borderUi,
+    borderRadius: RADII.pill,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+  },
+  privateWallTagText: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    color: THEME.textMuted,
   },
   stateCard: {
     backgroundColor: THEME.surface,

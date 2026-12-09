@@ -11,6 +11,7 @@ import React, { useEffect, useState } from 'react';
 import {
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -68,6 +69,10 @@ export default function TeacherProfileScreen({
   const [areasSeleccionadas, setAreasSeleccionadas] = useState<string[]>([
     usuario.area_docente || AREAS_CATEDRAS_OFICIALES[0],
   ]);
+  const [muroPublico, setMuroPublico] = useState<boolean>(true);
+  const [mostrarOtraCatedra, setMostrarOtraCatedra] = useState<boolean>(false);
+  const [otraCatedraInput, setOtraCatedraInput] = useState<string>('');
+  const [errorOtraCatedra, setErrorOtraCatedra] = useState<string | null>(null);
   const [muestras, setMuestras] = useState<MuestraMultimediaArtista[]>([]);
 
   // Sub-formulario para agregar nueva muestra de audio/video
@@ -102,12 +107,14 @@ export default function TeacherProfileScreen({
               ? ficha.areasCertificadas
               : [usuario.area_docente || AREAS_CATEDRAS_OFICIALES[0]]
           );
+          setMuroPublico(ficha.muroPublico ?? true);
           setMuestras(ficha.muestrasMultimedia || []);
         } else {
           const areaInicial = usuario.area_docente || AREAS_CATEDRAS_OFICIALES[0];
           setAreasSeleccionadas([areaInicial]);
+          setMuroPublico(true);
           setBio(
-            `Docente acreditado por el consejo académico de Fundaoboe en la cátedra de ${areaInicial}, formación musical 100 % online.`
+            `Docente acreditado por el consejo académico de Fundaoboe en la cátedra de ${areaInicial}.`
           );
         }
       } finally {
@@ -135,6 +142,39 @@ export default function TeacherProfileScreen({
         return prev.filter((a) => a !== area);
       }
       return [...prev, area];
+    });
+  };
+
+  const catedrasPersonalizadas = areasSeleccionadas.filter(
+    (a) => !AREAS_CATEDRAS_OFICIALES.includes(a)
+  );
+
+  const handleAgregarOtraCatedra = () => {
+    const limpia = otraCatedraInput.trim();
+    if (limpia.length < 2) {
+      setErrorOtraCatedra('Ingresa el nombre de la cátedra (mínimo 2 caracteres).');
+      return;
+    }
+    const yaExiste = areasSeleccionadas.some(
+      (a) => a.toLowerCase() === limpia.toLowerCase()
+    );
+    if (yaExiste) {
+      setErrorOtraCatedra('Esa cátedra ya está agregada en tu perfil.');
+      return;
+    }
+    const oficialCoincidente = AREAS_CATEDRAS_OFICIALES.find(
+      (a) => a.toLowerCase() === limpia.toLowerCase()
+    );
+    const valorFinal = oficialCoincidente || limpia;
+    setAreasSeleccionadas((prev) => [...prev, valorFinal]);
+    setOtraCatedraInput('');
+    setErrorOtraCatedra(null);
+    setGuardadoOk(false);
+    setAvisoGuardado(null);
+    setErroresForm((prev) => {
+      const next = { ...prev };
+      delete next.areasCertificadas;
+      return next;
     });
   };
 
@@ -211,6 +251,7 @@ export default function TeacherProfileScreen({
         areasCertificadas: areasSeleccionadas,
         nivelDocente: nivelCredencial,
         muestrasMultimedia: muestras,
+        muroPublico,
       });
       setFichaCatalogo(perfil);
       setGuardadoOk(true);
@@ -250,7 +291,8 @@ export default function TeacherProfileScreen({
         <Text style={styles.teacherName}>{usuario.nombre_completo}</Text>
         <Text style={styles.teacherLevel}>{nivelCredencial}</Text>
         <Text style={styles.modalityBadge}>
-          {muestras.length} muestra{muestras.length === 1 ? '' : 's'} en tu muro público
+          {muestras.length} muestra{muestras.length === 1 ? '' : 's'} ·{' '}
+          {muroPublico ? 'Muro público' : 'Muro privado (solo comunidad)'}
         </Text>
       </View>
 
@@ -282,17 +324,83 @@ export default function TeacherProfileScreen({
         <SkeletonCardList count={2} />
       ) : modo === 'editar' ? (
         <View style={styles.stack}>
-          {/* Bloque 1: Biografía, trayectoria y cátedras */}
+          {/* Bloque 1: Biografía, trayectoria, visibilidad y cátedras */}
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>Muro Público del Artista</Text>
+            <Text style={styles.cardTitle}>Muro del Artista</Text>
             <Text style={styles.cardSub}>
-              Esta información es visible para visitantes y estudiantes en el directorio oficial
-              de Fundaoboe.
+              Configura la visibilidad y la presentación artística de tu perfil en Fundaoboe.
             </Text>
+
+            <View style={styles.visibilityBox}>
+              <Text style={styles.fieldLabel}>Visibilidad del muro</Text>
+              <View style={styles.visibilitySegment}>
+                <TouchableOpacity
+                  style={[
+                    styles.visibilityBtn,
+                    muroPublico && styles.visibilityBtnActive,
+                  ]}
+                  onPress={() => {
+                    setMuroPublico(true);
+                    setGuardadoOk(false);
+                    setAvisoGuardado(null);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: muroPublico }}
+                >
+                  <Text
+                    style={[
+                      styles.visibilityBtnTitle,
+                      muroPublico && styles.visibilityBtnTitleActive,
+                    ]}
+                  >
+                    Muro público
+                  </Text>
+                  <Text
+                    style={[
+                      styles.visibilityBtnDesc,
+                      muroPublico && styles.visibilityBtnDescActive,
+                    ]}
+                  >
+                    Visible para visitantes externos y en el Muro de Artistas
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[
+                    styles.visibilityBtn,
+                    !muroPublico && styles.visibilityBtnActive,
+                  ]}
+                  onPress={() => {
+                    setMuroPublico(false);
+                    setGuardadoOk(false);
+                    setAvisoGuardado(null);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: !muroPublico }}
+                >
+                  <Text
+                    style={[
+                      styles.visibilityBtnTitle,
+                      !muroPublico && styles.visibilityBtnTitleActive,
+                    ]}
+                  >
+                    Muro privado
+                  </Text>
+                  <Text
+                    style={[
+                      styles.visibilityBtnDesc,
+                      !muroPublico && styles.visibilityBtnDescActive,
+                    ]}
+                  >
+                    Oculto para visitantes externos; solo visible para estudiantes verificados dentro de la app
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
 
             <FormInput
               label={`Biografía y enfoque pedagógico (${bio.length}/${MAX_BIO_LENGTH})`}
-              placeholder="Ej. Especialista en técnica de embocadura, repertorio sinfónico y formación online..."
+              placeholder="Ej. Especialista en técnica de embocadura y repertorio sinfónico..."
               helperText="Describe cómo trabajas tus clases y tu enfoque pedagógico (mínimo 20 caracteres)."
               value={bio}
               onChangeText={(t) => {
@@ -342,7 +450,78 @@ export default function TeacherProfileScreen({
                   </TouchableOpacity>
                 );
               })}
+
+              {catedrasPersonalizadas.map((area) => {
+                const esPrincipal = areasSeleccionadas[0] === area;
+                return (
+                  <TouchableOpacity
+                    key={area}
+                    style={[styles.chip, styles.chipActive, styles.customChip]}
+                    onPress={() => toggleArea(area)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Quitar cátedra personalizada ${area}`}
+                    accessibilityState={{ selected: true }}
+                  >
+                    <Text style={[styles.chipText, styles.chipTextActive]}>
+                      {area}
+                      {esPrincipal ? ' ★' : ''}
+                    </Text>
+                    {areasSeleccionadas.length > 1 && (
+                      <AppIcon name="close" size={13} color={THEME.surface} />
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
+
+              <TouchableOpacity
+                style={[styles.chip, mostrarOtraCatedra && styles.chipActive]}
+                onPress={() => {
+                  setMostrarOtraCatedra((v) => !v);
+                  setErrorOtraCatedra(null);
+                }}
+                accessibilityRole="button"
+                accessibilityState={{ selected: mostrarOtraCatedra }}
+              >
+                <Text
+                  style={[
+                    styles.chipText,
+                    mostrarOtraCatedra && styles.chipTextActive,
+                  ]}
+                >
+                  Otro
+                </Text>
+              </TouchableOpacity>
             </View>
+
+            {mostrarOtraCatedra && (
+              <View style={styles.customAreaBox}>
+                <View style={styles.customAreaRow}>
+                  <TextInput
+                    style={styles.customAreaInput}
+                    value={otraCatedraInput}
+                    onChangeText={(t) => {
+                      setOtraCatedraInput(t);
+                      if (errorOtraCatedra) setErrorOtraCatedra(null);
+                    }}
+                    placeholder="Ej. Arpa, Piano, Clarinete"
+                    placeholderTextColor={THEME.textSubtle}
+                    returnKeyType="done"
+                    onSubmitEditing={handleAgregarOtraCatedra}
+                    accessibilityLabel="Nombre de otra cátedra"
+                  />
+                  <AppButton
+                    label="Añadir"
+                    variant="secondary"
+                    icon="plus"
+                    compact
+                    onPress={handleAgregarOtraCatedra}
+                  />
+                </View>
+                {errorOtraCatedra ? (
+                  <Text style={styles.inlineError}>{errorOtraCatedra}</Text>
+                ) : null}
+              </View>
+            )}
             {erroresForm.areasCertificadas ? (
               <Text style={styles.inlineError}>{erroresForm.areasCertificadas}</Text>
             ) : null}
@@ -702,6 +881,70 @@ const styles = StyleSheet.create({
   },
   chipTextActive: {
     color: THEME.surface,
+  },
+  customChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  customAreaBox: {
+    marginTop: 10,
+    gap: 6,
+  },
+  customAreaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  customAreaInput: {
+    flex: 1,
+    minHeight: LAYOUT.minTapTarget,
+    backgroundColor: THEME.background,
+    borderWidth: 1.2,
+    borderColor: THEME.borderUi,
+    borderRadius: RADII.md,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    fontSize: 13.5,
+    color: THEME.textTitle,
+  },
+  visibilityBox: {
+    marginBottom: 14,
+  },
+  visibilitySegment: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  visibilityBtn: {
+    flex: 1,
+    minWidth: 180,
+    backgroundColor: THEME.background,
+    borderWidth: 1.25,
+    borderColor: THEME.borderUi,
+    borderRadius: RADII.md,
+    padding: 11,
+    gap: 3,
+  },
+  visibilityBtnActive: {
+    backgroundColor: THEME.primary,
+    borderColor: THEME.primary,
+  },
+  visibilityBtnTitle: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: THEME.textTitle,
+  },
+  visibilityBtnTitleActive: {
+    color: THEME.surface,
+  },
+  visibilityBtnDesc: {
+    fontSize: 11.5,
+    color: THEME.textMuted,
+    lineHeight: 16,
+  },
+  visibilityBtnDescActive: {
+    color: THEME.surfaceSub,
   },
   addSampleBox: {
     backgroundColor: THEME.background,

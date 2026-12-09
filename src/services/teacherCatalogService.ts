@@ -48,6 +48,7 @@ interface PerfilProfesorJoinRow {
   instrumentos: string[] | null;
   modalidades: string[] | null;
   verificado_fundaoboe: boolean | null;
+  muro_publico?: boolean | null;
   nivel_docente?: string | null;
   muestras_multimedia?: unknown;
   usuarios?:
@@ -96,7 +97,7 @@ const DOCENTES_INSTITUCIONALES_FALLBACK: DocenteCatalogoItem[] = [
     id: 'ficha-prof-01',
     profesor_id: '99999999-9999-9999-9999-999999999999',
     nombre: 'Mtro. José Gregorio Sanabria',
-    bio: 'Solista principal y formador titular de la Academia Fundaoboe. Especialista en técnica de embocadura, calibración de cañas y repertorio orquestal 100 % online.',
+    bio: 'Solista principal y formador titular de la Academia Fundaoboe. Especialista en técnica de embocadura, calibración de cañas y repertorio orquestal en línea.',
     trayectoria:
       'Más de 18 años en formación orquestal sinfónica, talleres internacionales de construcción de cañas y dirección de la cátedra principal de Oboe en Fundaoboe.',
     areaPrincipal: 'Oboe Sinfónico',
@@ -115,6 +116,7 @@ const DOCENTES_INSTITUCIONALES_FALLBACK: DocenteCatalogoItem[] = [
       },
     ],
     verificado_fundaoboe: true,
+    muroPublico: true,
     esDemo: true,
   },
   {
@@ -131,6 +133,7 @@ const DOCENTES_INSTITUCIONALES_FALLBACK: DocenteCatalogoItem[] = [
     nivel_docente: 'Cátedra Superior • Aval Fundaoboe',
     muestrasMultimedia: [],
     verificado_fundaoboe: true,
+    muroPublico: true,
     esDemo: true,
   },
   {
@@ -147,6 +150,7 @@ const DOCENTES_INSTITUCIONALES_FALLBACK: DocenteCatalogoItem[] = [
     nivel_docente: 'Concertista Titular • Cátedra de Cuerdas Pulsadas',
     muestrasMultimedia: [],
     verificado_fundaoboe: true,
+    muroPublico: true,
     esDemo: true,
   },
   {
@@ -163,6 +167,7 @@ const DOCENTES_INSTITUCIONALES_FALLBACK: DocenteCatalogoItem[] = [
     nivel_docente: 'Formadora Orquestal • Cátedra de Violín',
     muestrasMultimedia: [],
     verificado_fundaoboe: true,
+    muroPublico: true,
     esDemo: true,
   },
   {
@@ -179,6 +184,7 @@ const DOCENTES_INSTITUCIONALES_FALLBACK: DocenteCatalogoItem[] = [
     nivel_docente: 'Pedagoga Vocal Certificada • Aval Fundaoboe',
     muestrasMultimedia: [],
     verificado_fundaoboe: true,
+    muroPublico: true,
     esDemo: true,
   },
 ];
@@ -234,7 +240,7 @@ function mapearFilaADocenteCatalogo(row: PerfilProfesorJoinRow): DocenteCatalogo
     nombre: extraerNombrePublico(row),
     bio:
       row.bio?.trim() ||
-      'Docente verificado por el consejo académico de Fundaoboe para formación musical 100 % online.',
+      'Docente verificado por el consejo académico de Fundaoboe para formación musical en línea.',
     trayectoria: row.trayectoria?.trim() || '',
     areaPrincipal,
     areasCertificadas,
@@ -244,8 +250,17 @@ function mapearFilaADocenteCatalogo(row: PerfilProfesorJoinRow): DocenteCatalogo
       row.nivel_docente?.trim() || 'Docente Certificado • Aval Fundaoboe',
     muestrasMultimedia: sanitizarMuestrasMultimedia(row.muestras_multimedia),
     verificado_fundaoboe: Boolean(row.verificado_fundaoboe ?? true),
+    muroPublico: row.muro_publico !== false,
     esDemo: false,
   };
+}
+
+function normalizarTextoBusqueda(texto: string): string {
+  return (texto || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
 }
 
 function aplicarFiltrosLocales(
@@ -255,14 +270,36 @@ function aplicarFiltrosLocales(
   if (!filtros) return lista;
 
   return lista.filter((docente) => {
-    const terminoArea = (filtros.area ?? filtros.instrumento ?? '').trim().toLowerCase();
+    if (filtros.soloMuroPublico && docente.muroPublico === false) {
+      return false;
+    }
+
+    const terminoArea = normalizarTextoBusqueda(
+      filtros.area ?? filtros.instrumento ?? ''
+    );
     if (terminoArea.length > 0) {
-      const coincideAreaPrincipal = docente.areaPrincipal.toLowerCase().includes(terminoArea);
+      const coincideAreaPrincipal = normalizarTextoBusqueda(
+        docente.areaPrincipal
+      ).includes(terminoArea);
       const coincideAreas = docente.areasCertificadas.some((a) =>
-        a.toLowerCase().includes(terminoArea)
+        normalizarTextoBusqueda(a).includes(terminoArea)
       );
-      const coincideNombre = docente.nombre.toLowerCase().includes(terminoArea);
-      if (!coincideAreaPrincipal && !coincideAreas && !coincideNombre) {
+      const coincideNombre = normalizarTextoBusqueda(docente.nombre).includes(
+        terminoArea
+      );
+      const coincideBio = normalizarTextoBusqueda(docente.bio).includes(
+        terminoArea
+      );
+      const coincideTrayectoria = normalizarTextoBusqueda(
+        docente.trayectoria
+      ).includes(terminoArea);
+      if (
+        !coincideAreaPrincipal &&
+        !coincideAreas &&
+        !coincideNombre &&
+        !coincideBio &&
+        !coincideTrayectoria
+      ) {
         return false;
       }
     }
@@ -271,6 +308,26 @@ function aplicarFiltrosLocales(
 }
 
 const SELECT_MURO_COMPLETO = `
+  id,
+  user_id,
+  nombre_publico,
+  bio,
+  trayectoria,
+  area_principal,
+  areas_certificadas,
+  instrumentos,
+  modalidades,
+  nivel_docente,
+  muestras_multimedia,
+  verificado_fundaoboe,
+  muro_publico,
+  usuarios (
+    id,
+    nombre_completo
+  )
+`;
+
+const SELECT_PRE_20261208 = `
   id,
   user_id,
   nombre_publico,
@@ -326,14 +383,59 @@ function esErrorColumnaFaltante(error: { message?: string } | null | undefined):
   const msg = (error?.message || '').toLowerCase();
   return (
     msg.includes('column') ||
+    msg.includes('muro_publico') ||
     msg.includes('trayectoria') ||
     msg.includes('muestras_multimedia') ||
     msg.includes('nombre_publico')
   );
 }
 
+async function consultarPerfilesProfesoresConRespaldo(options: {
+  userId?: string;
+  offset?: number;
+  limit?: number;
+}): Promise<{ data: unknown; error: { message?: string } | null }> {
+  const selectors = [
+    SELECT_MURO_COMPLETO,
+    SELECT_PRE_20261208,
+    SELECT_PRE_20261206,
+    SELECT_PRE_20261205,
+  ];
+
+  let lastData: unknown = null;
+  let lastError: { message?: string } | null = null;
+
+  for (const sel of selectors) {
+    if (options.userId) {
+      const res = await supabase
+        .from('perfiles_profesores')
+        .select(sel)
+        .eq('user_id', options.userId)
+        .maybeSingle();
+      lastData = res.data;
+      lastError = res.error;
+    } else {
+      const offset = options.offset ?? 0;
+      const limit = options.limit ?? 50;
+      const res = await supabase
+        .from('perfiles_profesores')
+        .select(sel)
+        .eq('verificado_fundaoboe', true)
+        .range(offset, offset + limit - 1);
+      lastData = res.data;
+      lastError = res.error;
+    }
+
+    if (!lastError || !esErrorColumnaFaltante(lastError)) {
+      break;
+    }
+  }
+
+  return { data: lastData, error: lastError };
+}
+
 /**
- * Consulta el directorio de docentes verificados por Fundaoboe (100 % online)
+ * Consulta el directorio de docentes verificados por Fundaoboe
  * junto con su Muro Público del Artista (biografía, trayectoria y muestras multimedia).
  */
 export async function obtenerCatalogoDocentes(
@@ -345,33 +447,12 @@ export async function obtenerCatalogoDocentes(
   const offset = Math.max(0, filtros?.offset ?? 0);
 
   try {
-    let { data, error } = await supabase
-      .from('perfiles_profesores')
-      .select(SELECT_MURO_COMPLETO)
-      .eq('verificado_fundaoboe', true)
-      .range(offset, offset + limit - 1);
+    const { data, error } = await consultarPerfilesProfesoresConRespaldo({
+      offset,
+      limit,
+    });
 
-    if (error && esErrorColumnaFaltante(error)) {
-      const retry1 = await supabase
-        .from('perfiles_profesores')
-        .select(SELECT_PRE_20261206)
-        .eq('verificado_fundaoboe', true)
-        .range(offset, offset + limit - 1);
-      data = retry1.data as typeof data;
-      error = retry1.error;
-
-      if (error && esErrorColumnaFaltante(error)) {
-        const retry2 = await supabase
-          .from('perfiles_profesores')
-          .select(SELECT_PRE_20261205)
-          .eq('verificado_fundaoboe', true)
-          .range(offset, offset + limit - 1);
-        data = retry2.data as typeof data;
-        error = retry2.error;
-      }
-    }
-
-    if (!error && data && data.length > 0) {
+    if (!error && Array.isArray(data) && data.length > 0) {
       const mapeados = (data as unknown as PerfilProfesorJoinRow[]).map(
         mapearFilaADocenteCatalogo
       );
@@ -449,31 +530,9 @@ export async function obtenerPerfilDocentePropio(
     return null;
   }
 
-  let { data, error } = await supabase
-    .from('perfiles_profesores')
-    .select(SELECT_MURO_COMPLETO)
-    .eq('user_id', userId.trim())
-    .maybeSingle();
-
-  if (error && esErrorColumnaFaltante(error)) {
-    const retry1 = await supabase
-      .from('perfiles_profesores')
-      .select(SELECT_PRE_20261206)
-      .eq('user_id', userId.trim())
-      .maybeSingle();
-    data = retry1.data as typeof data;
-    error = retry1.error;
-
-    if (error && esErrorColumnaFaltante(error)) {
-      const retry2 = await supabase
-        .from('perfiles_profesores')
-        .select(SELECT_PRE_20261205)
-        .eq('user_id', userId.trim())
-        .maybeSingle();
-      data = retry2.data as typeof data;
-      error = retry2.error;
-    }
-  }
+  const { data, error } = await consultarPerfilesProfesoresConRespaldo({
+    userId: userId.trim(),
+  });
 
   if (error || !data) {
     return null;
@@ -537,7 +596,9 @@ export async function guardarMuroPublicoArtista(
   const nivelLimpio =
     (input.nivelDocente || '').trim() || 'Docente Certificado • Aval Fundaoboe';
 
-  const payloadCompleto = {
+  const muroPublicoValor = input.muroPublico ?? true;
+
+  const payloadSinMuroPublico = {
     user_id: input.userId.trim(),
     nombre_publico: nombrePublicoLimpio,
     bio: bioLimpia,
@@ -551,6 +612,11 @@ export async function guardarMuroPublicoArtista(
     verificado_fundaoboe: true,
   };
 
+  const payloadCompleto = {
+    ...payloadSinMuroPublico,
+    muro_publico: muroPublicoValor,
+  };
+
   let avisoCompatibilidad: string | undefined;
 
   let { data, error } = await supabase
@@ -560,27 +626,41 @@ export async function guardarMuroPublicoArtista(
     .single();
 
   if (error && esErrorColumnaFaltante(error)) {
-    // Respaldo controlado si la BD remota aún no aplicó la migración 20261206 (o 20261205)
-    const payloadBase = {
-      user_id: input.userId.trim(),
-      bio: bioLimpia,
-      area_principal: areaPrincipal,
-      areas_certificadas: areasHomologadas,
-      instrumentos: areasHomologadas,
-      modalidades: ['online_en_vivo'],
-      nivel_docente: nivelLimpio,
-      verificado_fundaoboe: true,
-    };
-    const retry = await supabase
+    // Respaldo controlado si la BD remota aún no aplicó la migración 20261208
+    const retryPre20261208 = await supabase
       .from('perfiles_profesores')
-      .upsert([payloadBase], { onConflict: 'user_id' })
+      .upsert([payloadSinMuroPublico], { onConflict: 'user_id' })
       .select('*')
       .single();
-    data = retry.data;
-    error = retry.error;
+    data = retryPre20261208.data;
+    error = retryPre20261208.error;
+
     if (!error) {
       avisoCompatibilidad =
-        'Se guardaron tu biografía y cátedras. Para persistir trayectoria y enlaces multimedia en Supabase, aplica la migración 20261206_v5_muro_publico_artista.sql.';
+        'Se guardó tu muro artístico. Para persistir la visibilidad pública/privada en Supabase, aplica la migración 20261208_v5_virginia_auth_doc_and_wall.sql.';
+    } else if (esErrorColumnaFaltante(error)) {
+      // Respaldo controlado si la BD remota aún no aplicó la migración 20261206 (o 20261205)
+      const payloadBase = {
+        user_id: input.userId.trim(),
+        bio: bioLimpia,
+        area_principal: areaPrincipal,
+        areas_certificadas: areasHomologadas,
+        instrumentos: areasHomologadas,
+        modalidades: ['online_en_vivo'],
+        nivel_docente: nivelLimpio,
+        verificado_fundaoboe: true,
+      };
+      const retryBase = await supabase
+        .from('perfiles_profesores')
+        .upsert([payloadBase], { onConflict: 'user_id' })
+        .select('*')
+        .single();
+      data = retryBase.data;
+      error = retryBase.error;
+      if (!error) {
+        avisoCompatibilidad =
+          'Se guardaron tu biografía y cátedras. Para persistir trayectoria y enlaces multimedia en Supabase, aplica la migración 20261206_v5_muro_publico_artista.sql.';
+      }
     }
   }
 
@@ -616,6 +696,10 @@ export async function guardarMuroPublicoArtista(
       (data as Record<string, unknown>).muestras_multimedia !== undefined
         ? (data as Record<string, unknown>).muestras_multimedia
         : muestrasValidadas,
+    muro_publico:
+      (data as Record<string, unknown>).muro_publico !== undefined
+        ? Boolean((data as Record<string, unknown>).muro_publico)
+        : muroPublicoValor,
   });
 
   logger.info({
