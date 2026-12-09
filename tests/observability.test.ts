@@ -217,6 +217,8 @@ describe('4. OBSERVABILIDAD MÍNIMA, LOPNNA Y DOD OPERATIVA — ATRIL v5.0 (Lab 
     const downArtistWall = path.join(rootDir, 'supabase/migrations/20261206_v5_muro_publico_artista.down.sql');
     const upFollows = path.join(rootDir, 'supabase/migrations/20261207_v5_seguidores_profesores.sql');
     const downFollows = path.join(rootDir, 'supabase/migrations/20261207_v5_seguidores_profesores.down.sql');
+    const upDocAndWall = path.join(rootDir, 'supabase/migrations/20261208_v5_virginia_auth_doc_and_wall.sql');
+    const downDocAndWall = path.join(rootDir, 'supabase/migrations/20261208_v5_virginia_auth_doc_and_wall.down.sql');
     const prTemplate = path.join(rootDir, '.github/PULL_REQUEST_TEMPLATE.md');
     const runbook = path.join(rootDir, 'RUNBOOK.md');
 
@@ -235,11 +237,20 @@ describe('4. OBSERVABILIDAD MÍNIMA, LOPNNA Y DOD OPERATIVA — ATRIL v5.0 (Lab 
       downArtistWall,
       upFollows,
       downFollows,
+      upDocAndWall,
+      downDocAndWall,
       prTemplate,
       runbook,
     ]) {
       assert.equal(fs.existsSync(file), true, `Debe existir el artefacto DoD: ${file}`);
     }
+
+    const sqlDocWallUp = fs.readFileSync(upDocAndWall, 'utf8');
+    const sqlDocWallDown = fs.readFileSync(downDocAndWall, 'utf8');
+    assert.match(sqlDocWallUp, /ADD COLUMN IF NOT EXISTS muro_publico/i);
+    assert.match(sqlDocWallUp, /CREATE OR REPLACE FUNCTION public\.resolver_correo_por_documento/i);
+    assert.match(sqlDocWallDown, /DROP FUNCTION IF EXISTS public\.resolver_correo_por_documento/i);
+    assert.match(sqlDocWallDown, /DROP COLUMN IF EXISTS muro_publico/i);
 
     const sqlUp = fs.readFileSync(upV5, 'utf8');
     const sqlDown = fs.readFileSync(downV5, 'utf8');

@@ -59,6 +59,8 @@ import {
   extraerYoutubeVideoId,
   validarMuestraMultimedia,
   validarMuroPublicoArtista,
+  formatearDocumentoIdentidad,
+  validarDocumentoIdentidad,
 } from '../src/lib/validation';
 import { sanitizeLogMetadata, emitStructuredLog } from '../src/lib/logger';
 import {
@@ -1227,6 +1229,155 @@ describe('8. SELECTOR DE PAÍS TELEFÓNICO Y SEGUIMIENTO DE PROFESORES — CU-01
     const demos = await obtenerCatalogoDocentes();
     assert.ok(demos.length >= 1);
     assert.equal(demos.every((d) => d.esDemo === true), true);
+  });
+
+  it('CU-023: formatearDocumentoIdentidad y validarDocumentoIdentidad normalizan V-/E-/P- y validarFormularioAuthV5 valida confirmPassword y modoLogin', () => {
+    assert.equal(formatearDocumentoIdentidad('cedula_v', ' v- 12 345-678 '), 'V-12345678');
+    assert.equal(formatearDocumentoIdentidad('cedula_e', 'e-84.123.456'), 'E-84123456');
+    assert.equal(formatearDocumentoIdentidad('pasaporte', 'p-ab 123-456'), 'P-AB123456');
+    assert.equal(formatearDocumentoIdentidad('pasaporte', 'xy98765'), 'P-XY98765');
+
+    const vOk = validarDocumentoIdentidad('cedula_v', '26123456');
+    assert.equal(vOk.esValido, true);
+    assert.equal(vOk.documentoNormalizado, 'V-26123456');
+
+    const eCorto = validarDocumentoIdentidad('cedula_e', '1234');
+    assert.equal(eCorto.esValido, false);
+    assert.ok(eCorto.error);
+
+    const pOk = validarDocumentoIdentidad('pasaporte', 'ab123456');
+    assert.equal(pOk.esValido, true);
+    assert.equal(pOk.documentoNormalizado, 'P-AB123456');
+
+    const regMismatch = validarFormularioAuthV5({
+      modoAuth: 'registro',
+      rolRegistro: 'estudiante',
+      esMenorEdad: false,
+      nombreCompleto: 'Virginia Moreno',
+      cedula: 'V-20111222',
+      telefono: '+584121112233',
+      email: 'virginia.test@example.org',
+      password: 'Password2026!',
+      confirmPassword: 'PasswordDistinta1!',
+    });
+    assert.equal(regMismatch.esValido, false);
+    assert.equal(regMismatch.errores.confirmPassword, 'Las contraseñas no coinciden.');
+
+    const loginDocInvalido = validarFormularioAuthV5({
+      modoAuth: 'login',
+      rolRegistro: 'estudiante',
+      esMenorEdad: false,
+      nombreCompleto: '',
+      cedula: '',
+      telefono: '',
+      email: '',
+      password: 'Password2026!',
+      modoLogin: 'cedula_v',
+      documentoLogin: '123',
+    });
+    assert.equal(loginDocInvalido.esValido, false);
+    assert.ok(loginDocInvalido.errores.documentoLogin);
+    assert.equal(loginDocInvalido.errores.email, undefined);
+
+    const loginDocValido = validarFormularioAuthV5({
+      modoAuth: 'login',
+      rolRegistro: 'estudiante',
+      esMenorEdad: false,
+      nombreCompleto: '',
+      cedula: '',
+      telefono: '',
+      email: '',
+      password: 'Password2026!',
+      modoLogin: 'pasaporte',
+      documentoLogin: 'P-AB12345',
+    });
+    assert.equal(loginDocValido.esValido, true);
+  });
+
+  it('CI-015: iniciarSesionUnificado permite acceso con cédula V- y pasaporte P- y rechaza clave o documento inválido', async () => {
+    await registrarUsuarioUnificado({
+      nombreCompleto: 'Usuario Cédula V',
+      cedula: 'V-24555666',
+      telefono: '+584125556677',
+      email: 'cedula.v@example.org',
+      password: 'Password2026!',
+      rol: 'estudiante',
+      esMenor: false,
+    });
+    await signOut();
+
+    await registrarUsuarioUnificado({
+      nombreCompleto: 'Usuario Pasaporte P',
+      cedula: 'P-AB987654',
+      telefono: '+584149876543',
+      email: 'pasaporte.p@example.org',
+      password: 'Password2026!',
+      rol: 'docente',
+      areaDocente: 'Oboe Sinfónico',
+    });
+    await signOut();
+
+    const sesionCedula = await iniciarSesionUnificado('v-24555666', 'Password2026!', {
+      tipoIdentificador: 'documento',
+    });
+    assert.equal(sesionCedula.email, 'cedula.v@example.org');
+    await signOut();
+
+    const sesionPasaporte = await iniciarSesionUnificado('P-ab987654', 'Password2026!');
+    assert.equal(sesionPasaporte.email, 'pasaporte.p@example.org');
+    await signOut();
+
+    await assert.rejects(
+      () =>
+        iniciarSesionUnificado('V-24555666', 'ClaveIncorrecta999!', {
+          tipoIdentificador: 'documento',
+        }),
+      /Documento o contraseña incorrectos/
+    );
+
+    await assert.rejects(
+      () =>
+        iniciarSesionUnificado('V-99999999', 'Password2026!', {
+          tipoIdentificador: 'documento',
+        }),
+      /Documento o contraseña incorrectos/
+    );
+  });
+
+  it('CU-024: guardarMuroPublicoArtista respeta muroPublico=false (oculto en soloMuroPublico=true) y cátedra personalizada Arpa', async () => {
+    const docenteArpa = await registrarUsuarioUnificado({
+      nombreCompleto: 'Mtra. Sofía Arpa',
+      cedula: 'V-16777888',
+      telefono: '+584127778899',
+      email: 'sofia.arpa@example.org',
+      password: 'Password2026!',
+      rol: 'docente',
+      areaDocente: 'Arpa',
+    });
+    await aprobarUsuario(docenteArpa.id);
+
+    const { perfil: muroPrivado } = await guardarMuroPublicoArtista({
+      userId: docenteArpa.id,
+      nombrePublico: 'Mtra. Sofía Arpa',
+      bio: 'Intérprete y formadora de Arpa clásica y llanera con enfoque técnico integral.',
+      trayectoria: 'Solista de orquesta sinfónica y pedagoga de arpa académica.',
+      areaPrincipal: 'Arpa',
+      areasCertificadas: ['Arpa'],
+      muestrasMultimedia: [],
+      muroPublico: false,
+    });
+
+    assert.equal(muroPrivado.muroPublico, false);
+    assert.equal(muroPrivado.areaPrincipal, 'Arpa');
+
+    const catalogoPublico = await obtenerCatalogoDocentes({ soloMuroPublico: true });
+    assert.equal(
+      catalogoPublico.some((d) => d.profesor_id === docenteArpa.id),
+      false
+    );
+
+    const porArpa = await obtenerCatalogoDocentes({ area: 'arpa' });
+    assert.ok(porArpa.some((d) => d.profesor_id === docenteArpa.id && d.areaPrincipal === 'Arpa'));
   });
 });
 

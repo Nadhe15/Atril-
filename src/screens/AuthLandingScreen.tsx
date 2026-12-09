@@ -40,9 +40,11 @@ import {
   AREAS_CATEDRAS_OFICIALES,
   obtenerCatalogoDocentes,
 } from '../services/teacherCatalogService';
-import { DocenteCatalogoItem } from '../types/atril.types';
+import { DocenteCatalogoItem, TipoDocumentoIdentidad } from '../types/atril.types';
 import {
+  formatearDocumentoIdentidad,
   MIN_PASSWORD_LENGTH,
+  validarDocumentoIdentidad,
   validarFormularioAuthV5,
 } from '../lib/validation';
 import AppButton from '../components/AppButton';
@@ -67,6 +69,97 @@ export interface AuthLandingScreenProps {
 type SeccionSuperior = 'acceso' | 'profesores' | 'quienes';
 type ModoAuth = 'login' | 'registro';
 type RolRegistro = 'estudiante' | 'docente';
+type ModoLoginUi = 'email' | 'cedula' | 'pasaporte';
+
+const OPCIONES_DOC_IDENTIDAD: {
+  key: TipoDocumentoIdentidad;
+  label: string;
+  shortLabel: string;
+}[] = [
+  { key: 'cedula_v', label: 'Cédula (V-)', shortLabel: 'V-' },
+  { key: 'cedula_e', label: 'Cédula (E-)', shortLabel: 'E-' },
+  { key: 'pasaporte', label: 'Pasaporte', shortLabel: 'Pasaporte' },
+];
+
+interface DocumentIdFieldProps {
+  groupLabel: string;
+  inputLabel: string;
+  tipo: TipoDocumentoIdentidad;
+  numero: string;
+  compactLabels?: boolean;
+  helperFallback?: string;
+  errorText?: string;
+  onChangeTipo: (t: TipoDocumentoIdentidad) => void;
+  onChangeNumero: (n: string) => void;
+  onBlur: () => void;
+}
+
+function DocumentIdField({
+  groupLabel,
+  inputLabel,
+  tipo,
+  numero,
+  compactLabels = false,
+  helperFallback,
+  errorText,
+  onChangeTipo,
+  onChangeNumero,
+  onBlur,
+}: DocumentIdFieldProps) {
+  const normalizado = formatearDocumentoIdentidad(tipo, numero);
+  const placeholder =
+    tipo === 'cedula_v'
+      ? 'Ej. 28450123'
+      : tipo === 'cedula_e'
+      ? 'Ej. 84123456'
+      : 'Ej. AB123456';
+
+  return (
+    <View style={{ marginBottom: 4 }}>
+      <Text style={styles.groupLabel}>{groupLabel}</Text>
+      <View style={styles.docTypeRow}>
+        {OPCIONES_DOC_IDENTIDAD.map((op) => {
+          const active = tipo === op.key;
+          return (
+            <TouchableOpacity
+              key={op.key}
+              style={[styles.docTypeBtn, active && styles.docTypeBtnActive]}
+              onPress={() => onChangeTipo(op.key)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+            >
+              <Text
+                style={[styles.docTypeBtnText, active && styles.docTypeBtnTextActive]}
+              >
+                {compactLabels ? op.shortLabel : op.label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+
+      <FormInput
+        label={inputLabel}
+        placeholder={placeholder}
+        helperText={
+          numero.trim().length > 0
+            ? `Documento normalizado: ${normalizado}${
+                helperFallback ? ` · ${helperFallback}` : ''
+              }`
+            : helperFallback
+        }
+        value={numero}
+        onChangeText={onChangeNumero}
+        onBlur={onBlur}
+        errorText={errorText}
+        keyboardType={tipo === 'pasaporte' ? 'default' : 'numeric'}
+        autoCapitalize={tipo === 'pasaporte' ? 'characters' : 'none'}
+        autoCorrect={false}
+        returnKeyType="next"
+      />
+    </View>
+  );
+}
 
 export default function AuthLandingScreen({
   onAuthSuccess,
@@ -79,17 +172,44 @@ export default function AuthLandingScreen({
   const [esMenorEdad, setEsMenorEdad] = useState<boolean>(false);
 
   const [nombreCompleto, setNombreCompleto] = useState('');
-  const [cedula, setCedula] = useState('');
+  const [tipoDocRegistro, setTipoDocRegistro] = useState<TipoDocumentoIdentidad>('cedula_v');
+  const [numeroDocRegistro, setNumeroDocRegistro] = useState('');
   const [paisTelefonoIso, setPaisTelefonoIso] = useState<string>(DEFAULT_COUNTRY_ISO);
   const [telefonoLocal, setTelefonoLocal] = useState('');
   const [telefono, setTelefono] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [mostrarClave, setMostrarClave] = useState(false);
+  const [mostrarConfirmClave, setMostrarConfirmClave] = useState(false);
   const [areaDocente, setAreaDocente] = useState<string>(AREAS_CATEDRAS_OFICIALES[0]);
+  const [esOtraCatedra, setEsOtraCatedra] = useState(false);
+  const [otraCatedraTexto, setOtraCatedraTexto] = useState('');
   const [nombreRepresentante, setNombreRepresentante] = useState('');
-  const [cedulaRepresentante, setCedulaRepresentante] = useState('');
+  const [tipoDocRepresentante, setTipoDocRepresentante] =
+    useState<TipoDocumentoIdentidad>('cedula_v');
+  const [numeroDocRepresentante, setNumeroDocRepresentante] = useState('');
   const [aceptoTerminos, setAceptoTerminos] = useState(false);
+
+  // Selector de ingreso unificado: Correo | Cédula (V/E) | Pasaporte
+  const [modoLoginUi, setModoLoginUi] = useState<ModoLoginUi>('email');
+  const [tipoCedulaLogin, setTipoCedulaLogin] = useState<'cedula_v' | 'cedula_e'>('cedula_v');
+  const [numeroDocLogin, setNumeroDocLogin] = useState('');
+
+  const cedula = formatearDocumentoIdentidad(tipoDocRegistro, numeroDocRegistro);
+  const cedulaRepresentante = formatearDocumentoIdentidad(
+    tipoDocRepresentante,
+    numeroDocRepresentante
+  );
+  const areaDocenteFinal = esOtraCatedra ? otraCatedraTexto.trim() : areaDocente;
+  const tipoDocLoginActual: TipoDocumentoIdentidad =
+    modoLoginUi === 'pasaporte' ? 'pasaporte' : tipoCedulaLogin;
+  const modoLoginValidacion: 'email' | TipoDocumentoIdentidad =
+    modoLoginUi === 'email' ? 'email' : tipoDocLoginActual;
+  const documentoLoginFormateado =
+    modoLoginUi === 'email'
+      ? ''
+      : formatearDocumentoIdentidad(tipoDocLoginActual, numeroDocLogin);
 
   const [errores, setErrores] = useState<Record<string, string>>({});
   const [enviando, setEnviando] = useState(false);
@@ -106,7 +226,7 @@ export default function AuthLandingScreen({
     setCargandoDocentes(true);
     setErrorDocentes(null);
     try {
-      const lista = await obtenerCatalogoDocentes({ limit: 30 });
+      const lista = await obtenerCatalogoDocentes({ limit: 30, soloMuroPublico: true });
       setDocentesExternos(lista);
     } catch (err) {
       setErrorDocentes(
@@ -134,21 +254,60 @@ export default function AuthLandingScreen({
     }
   };
 
+  const construirValidacionInput = () => ({
+    modoAuth,
+    rolRegistro,
+    esMenorEdad,
+    nombreCompleto,
+    cedula,
+    telefono,
+    email,
+    password,
+    confirmPassword: modoAuth === 'registro' ? confirmPassword : undefined,
+    modoLogin: modoAuth === 'login' ? modoLoginValidacion : undefined,
+    documentoLogin:
+      modoAuth === 'login' && modoLoginUi !== 'email'
+        ? documentoLoginFormateado
+        : undefined,
+    areaDocente: areaDocenteFinal,
+    nombreRepresentante,
+    cedulaRepresentante,
+    aceptoTerminos: modoAuth === 'registro' ? aceptoTerminos : undefined,
+  });
+
+  const ejecutarValidacionCompleta = () => {
+    const res = validarFormularioAuthV5(construirValidacionInput());
+    const erroresComb: Record<string, string> = { ...res.errores };
+
+    if (modoAuth === 'registro') {
+      const docCheck = validarDocumentoIdentidad(tipoDocRegistro, numeroDocRegistro);
+      if (!docCheck.esValido && docCheck.error && !erroresComb.cedula) {
+        erroresComb.cedula = docCheck.error;
+      }
+      if (rolRegistro === 'estudiante' && esMenorEdad) {
+        const repCheck = validarDocumentoIdentidad(
+          tipoDocRepresentante,
+          numeroDocRepresentante
+        );
+        if (!repCheck.esValido && repCheck.error && !erroresComb.cedulaRepresentante) {
+          erroresComb.cedulaRepresentante = repCheck.error;
+        }
+      }
+    } else if (modoLoginUi !== 'email') {
+      const loginCheck = validarDocumentoIdentidad(tipoDocLoginActual, numeroDocLogin);
+      if (!loginCheck.esValido && loginCheck.error && !erroresComb.documentoLogin) {
+        erroresComb.documentoLogin = loginCheck.error;
+      }
+    }
+
+    return {
+      esValido: Object.keys(erroresComb).length === 0,
+      errores: erroresComb,
+    };
+  };
+
   const validarCampoIndividual = (campo: string) => {
-    const res = validarFormularioAuthV5({
-      modoAuth,
-      rolRegistro,
-      esMenorEdad,
-      nombreCompleto,
-      cedula,
-      telefono,
-      email,
-      password,
-      areaDocente,
-      nombreRepresentante,
-      cedulaRepresentante,
-      aceptoTerminos: modoAuth === 'registro' ? aceptoTerminos : undefined,
-    });
+    const res = ejecutarValidacionCompleta();
     if (res.errores[campo]) {
       setErrores((prev) => ({ ...prev, [campo]: res.errores[campo] }));
     }
@@ -156,20 +315,7 @@ export default function AuthLandingScreen({
 
   const handleSubmitAuth = async () => {
     if (enviando) return;
-    const res = validarFormularioAuthV5({
-      modoAuth,
-      rolRegistro,
-      esMenorEdad,
-      nombreCompleto,
-      cedula,
-      telefono,
-      email,
-      password,
-      areaDocente,
-      nombreRepresentante,
-      cedulaRepresentante,
-      aceptoTerminos: modoAuth === 'registro' ? aceptoTerminos : undefined,
-    });
+    const res = ejecutarValidacionCompleta();
 
     if (!res.esValido) {
       setErrores(res.errores);
@@ -180,7 +326,12 @@ export default function AuthLandingScreen({
     setEnviando(true);
     try {
       if (modoAuth === 'login') {
-        const perfil = await iniciarSesionUnificado(email, password);
+        const perfil =
+          modoLoginUi === 'email'
+            ? await iniciarSesionUnificado(email, password, { tipoIdentificador: 'email' })
+            : await iniciarSesionUnificado(documentoLoginFormateado, password, {
+                tipoIdentificador: 'documento',
+              });
         if (perfil.rol_v5 === 'admin' || perfil.estado_verificacion === 'verificado') {
           onAuthSuccess(perfil);
         } else {
@@ -209,7 +360,7 @@ export default function AuthLandingScreen({
             rolRegistro === 'estudiante' && esMenorEdad
               ? cedulaRepresentante
               : undefined,
-          areaDocente: rolRegistro === 'docente' ? areaDocente : undefined,
+          areaDocente: rolRegistro === 'docente' ? areaDocenteFinal : undefined,
           aceptoTerminos,
         });
         onPendingVerification(perfil);
@@ -261,7 +412,7 @@ export default function AuthLandingScreen({
                 <Text style={styles.brandText}>ATRIL</Text>
               </View>
             </View>
-            <Text style={styles.bannerTitle}>Formación musical 100 % online</Text>
+            <Text style={styles.bannerTitle}>Formación musical con Fundaoboe</Text>
             <Text style={styles.bannerSub}>
               Cátedras oficiales verificadas por Fundaoboe
             </Text>
@@ -381,7 +532,7 @@ export default function AuthLandingScreen({
                           rolRegistro === 'docente' && styles.roleTitleActive,
                         ]}
                       >
-                        Profesor
+                        Docente
                       </Text>
                       <Text style={styles.roleHint}>Aval documental y entrevista</Text>
                     </TouchableOpacity>
@@ -445,18 +596,26 @@ export default function AuthLandingScreen({
                     returnKeyType="next"
                   />
 
-                  <FormInput
-                    label="Cédula o documento de identidad"
-                    placeholder="Ej. V-28450123"
-                    helperText="Solo visible para el comité de acreditación de Fundaoboe."
-                    value={cedula}
-                    onChangeText={(t) => {
-                      setCedula(t);
+                  <DocumentIdField
+                    groupLabel="Documento de identidad — Venezolano o Extranjero"
+                    inputLabel={
+                      tipoDocRegistro === 'pasaporte'
+                        ? 'Número de pasaporte'
+                        : 'Número de cédula'
+                    }
+                    tipo={tipoDocRegistro}
+                    numero={numeroDocRegistro}
+                    helperFallback="Solo visible para el comité de acreditación de Fundaoboe."
+                    errorText={errores.cedula}
+                    onChangeTipo={(t) => {
+                      setTipoDocRegistro(t);
+                      limpiarErrorCampo('cedula');
+                    }}
+                    onChangeNumero={(n) => {
+                      setNumeroDocRegistro(n);
                       limpiarErrorCampo('cedula');
                     }}
                     onBlur={() => validarCampoIndividual('cedula')}
-                    errorText={errores.cedula}
-                    returnKeyType="next"
                   />
 
                   <PhoneCountryInput
@@ -485,12 +644,13 @@ export default function AuthLandingScreen({
                         contentContainerStyle={styles.catedraChips}
                       >
                         {AREAS_CATEDRAS_OFICIALES.map((area) => {
-                          const active = area === areaDocente;
+                          const active = !esOtraCatedra && area === areaDocente;
                           return (
                             <TouchableOpacity
                               key={area}
                               style={[styles.catChip, active && styles.catChipActive]}
                               onPress={() => {
+                                setEsOtraCatedra(false);
                                 setAreaDocente(area);
                                 limpiarErrorCampo('areaDocente');
                               }}
@@ -508,8 +668,42 @@ export default function AuthLandingScreen({
                             </TouchableOpacity>
                           );
                         })}
+                        <TouchableOpacity
+                          style={[styles.catChip, esOtraCatedra && styles.catChipActive]}
+                          onPress={() => {
+                            setEsOtraCatedra(true);
+                            limpiarErrorCampo('areaDocente');
+                          }}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: esOtraCatedra }}
+                        >
+                          <Text
+                            style={[
+                              styles.catChipText,
+                              esOtraCatedra && styles.catChipTextActive,
+                            ]}
+                          >
+                            Otro
+                          </Text>
+                        </TouchableOpacity>
                       </ScrollView>
-                      {errores.areaDocente ? (
+                      {esOtraCatedra && (
+                        <View style={{ marginTop: 10 }}>
+                          <FormInput
+                            label="Especifica tu cátedra o instrumento"
+                            placeholder="Ej. Arpa, Piano, Clarinete"
+                            value={otraCatedraTexto}
+                            onChangeText={(t) => {
+                              setOtraCatedraTexto(t);
+                              limpiarErrorCampo('areaDocente');
+                            }}
+                            onBlur={() => validarCampoIndividual('areaDocente')}
+                            errorText={errores.areaDocente}
+                            returnKeyType="next"
+                          />
+                        </View>
+                      )}
+                      {!esOtraCatedra && errores.areaDocente ? (
                         <Text style={styles.inlineError}>{errores.areaDocente}</Text>
                       ) : null}
                     </View>
@@ -546,38 +740,153 @@ export default function AuthLandingScreen({
                         returnKeyType="next"
                       />
 
-                      <FormInput
-                        label="Cédula del representante legal"
-                        placeholder="Ej. V-14920311"
-                        value={cedulaRepresentante}
-                        onChangeText={(t) => {
-                          setCedulaRepresentante(t);
+                      <DocumentIdField
+                        groupLabel="Documento del representante legal"
+                        inputLabel={
+                          tipoDocRepresentante === 'pasaporte'
+                            ? 'Pasaporte del representante legal'
+                            : 'Cédula del representante legal'
+                        }
+                        tipo={tipoDocRepresentante}
+                        numero={numeroDocRepresentante}
+                        compactLabels
+                        errorText={errores.cedulaRepresentante}
+                        onChangeTipo={(t) => {
+                          setTipoDocRepresentante(t);
+                          limpiarErrorCampo('cedulaRepresentante');
+                        }}
+                        onChangeNumero={(n) => {
+                          setNumeroDocRepresentante(n);
                           limpiarErrorCampo('cedulaRepresentante');
                         }}
                         onBlur={() => validarCampoIndividual('cedulaRepresentante')}
-                        errorText={errores.cedulaRepresentante}
-                        returnKeyType="next"
                       />
                     </View>
                   )}
                 </>
               )}
 
-              <FormInput
-                label="Correo electrónico"
-                placeholder="usuario@correo.com"
-                value={email}
-                onChangeText={(t) => {
-                  setEmail(t);
-                  limpiarErrorCampo('email');
-                }}
-                onBlur={() => validarCampoIndividual('email')}
-                errorText={errores.email}
-                keyboardType="email-address"
-                autoCapitalize="none"
-                autoComplete="email"
-                returnKeyType="next"
-              />
+              {modoAuth === 'login' && (
+                <View style={styles.loginMethodWrap}>
+                  <Text style={styles.groupLabel}>Ingresar con</Text>
+                  <View style={styles.docTypeRow} accessibilityRole="tablist">
+                    {(
+                      [
+                        ['email', 'Correo'],
+                        ['cedula', 'Cédula'],
+                        ['pasaporte', 'Pasaporte'],
+                      ] as [ModoLoginUi, string][]
+                    ).map(([key, lbl]) => {
+                      const active = modoLoginUi === key;
+                      return (
+                        <TouchableOpacity
+                          key={key}
+                          style={[styles.docTypeBtn, active && styles.docTypeBtnActive]}
+                          onPress={() => {
+                            setModoLoginUi(key);
+                            limpiarErrorCampo('email');
+                            limpiarErrorCampo('documentoLogin');
+                          }}
+                          accessibilityRole="tab"
+                          accessibilityState={{ selected: active }}
+                        >
+                          <Text
+                            style={[
+                              styles.docTypeBtnText,
+                              active && styles.docTypeBtnTextActive,
+                            ]}
+                          >
+                            {lbl}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+
+                  {modoLoginUi === 'cedula' && (
+                    <View style={styles.docSubTypeRow}>
+                      {(
+                        [
+                          ['cedula_v', 'V (Venezolano)'],
+                          ['cedula_e', 'E (Extranjero)'],
+                        ] as ['cedula_v' | 'cedula_e', string][]
+                      ).map(([subKey, subLabel]) => {
+                        const active = tipoCedulaLogin === subKey;
+                        return (
+                          <TouchableOpacity
+                            key={subKey}
+                            style={[
+                              styles.docSubBtn,
+                              active && styles.docSubBtnActive,
+                            ]}
+                            onPress={() => {
+                              setTipoCedulaLogin(subKey);
+                              limpiarErrorCampo('documentoLogin');
+                            }}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: active }}
+                          >
+                            <Text
+                              style={[
+                                styles.docSubBtnText,
+                                active && styles.docSubBtnTextActive,
+                              ]}
+                            >
+                              {subLabel}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  )}
+                </View>
+              )}
+
+              {modoAuth === 'login' && modoLoginUi !== 'email' ? (
+                <FormInput
+                  label={
+                    modoLoginUi === 'pasaporte'
+                      ? 'Número de pasaporte'
+                      : 'Número de cédula'
+                  }
+                  placeholder={
+                    modoLoginUi === 'pasaporte' ? 'Ej. AB123456' : 'Ej. 28450123'
+                  }
+                  helperText={
+                    numeroDocLogin.trim().length > 0
+                      ? `Identificador: ${documentoLoginFormateado}`
+                      : undefined
+                  }
+                  value={numeroDocLogin}
+                  onChangeText={(t) => {
+                    setNumeroDocLogin(t);
+                    limpiarErrorCampo('documentoLogin');
+                    limpiarErrorCampo('email');
+                  }}
+                  onBlur={() => validarCampoIndividual('documentoLogin')}
+                  errorText={errores.documentoLogin || errores.email}
+                  keyboardType={modoLoginUi === 'pasaporte' ? 'default' : 'numeric'}
+                  autoCapitalize={modoLoginUi === 'pasaporte' ? 'characters' : 'none'}
+                  autoCorrect={false}
+                  returnKeyType="next"
+                />
+              ) : (
+                <FormInput
+                  label="Correo electrónico"
+                  placeholder="usuario@correo.com"
+                  value={email}
+                  onChangeText={(t) => {
+                    setEmail(t);
+                    limpiarErrorCampo('email');
+                  }}
+                  onBlur={() => validarCampoIndividual('email')}
+                  errorText={errores.email}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  autoComplete="email"
+                  returnKeyType="next"
+                />
+              )}
 
               <FormInput
                 label="Contraseña"
@@ -591,16 +900,37 @@ export default function AuthLandingScreen({
                 onChangeText={(t) => {
                   setPassword(t);
                   limpiarErrorCampo('password');
+                  limpiarErrorCampo('confirmPassword');
                 }}
                 onBlur={() => validarCampoIndividual('password')}
                 errorText={errores.password}
                 secureTextEntry={!mostrarClave}
                 autoComplete={modoAuth === 'login' ? 'current-password' : 'new-password'}
-                returnKeyType="done"
-                onSubmitEditing={handleSubmitAuth}
+                returnKeyType={modoAuth === 'registro' ? 'next' : 'done'}
+                onSubmitEditing={modoAuth === 'login' ? handleSubmitAuth : undefined}
                 rightActionLabel={mostrarClave ? 'Ocultar' : 'Ver'}
                 onRightActionPress={() => setMostrarClave((v) => !v)}
               />
+
+              {modoAuth === 'registro' && (
+                <FormInput
+                  label="Confirmar contraseña"
+                  placeholder="Repite tu contraseña"
+                  value={confirmPassword}
+                  onChangeText={(t) => {
+                    setConfirmPassword(t);
+                    limpiarErrorCampo('confirmPassword');
+                  }}
+                  onBlur={() => validarCampoIndividual('confirmPassword')}
+                  errorText={errores.confirmPassword}
+                  secureTextEntry={!mostrarConfirmClave}
+                  autoComplete="new-password"
+                  returnKeyType="done"
+                  onSubmitEditing={handleSubmitAuth}
+                  rightActionLabel={mostrarConfirmClave ? 'Ocultar' : 'Ver'}
+                  onRightActionPress={() => setMostrarConfirmClave((v) => !v)}
+                />
+              )}
 
               {/* CLN-02: Consentimiento explícito de Términos y Privacidad en registro */}
               {modoAuth === 'registro' && (
@@ -851,11 +1181,11 @@ export default function AuthLandingScreen({
           {/* SECCIÓN 3: QUIÉNES SOMOS */}
           {seccion === 'quienes' && (
             <View style={styles.card}>
-              <Text style={styles.sectionHeading}>Sobre Fundaoboe y ATRIL v5.0</Text>
+              <Text style={styles.sectionHeading}>Sobre Fundaoboe y ATRIL</Text>
               <Text style={styles.aboutBody}>
                 La Fundación Venezolana del Oboe (Fundaoboe) impulsa ATRIL junto a la Universidad
-                Simón Bolívar para conectar estudiantes y familias con profesores acreditados en
-                8 cátedras musicales oficiales bajo modalidad 100 % online.
+                Simón Bolívar para conectar estudiantes y familias con docentes acreditados en
+                cátedras musicales oficiales tuteladas por Fundaoboe.
               </Text>
               <Text style={styles.aboutBody}>
                 Todas las cuentas pasan por acreditación institucional vía
@@ -1008,6 +1338,67 @@ const styles = StyleSheet.create({
     color: THEME.textMuted,
   },
   modeBtnTextActive: {
+    color: THEME.primary,
+    fontWeight: '700',
+  },
+  loginMethodWrap: {
+    marginBottom: 4,
+  },
+  docTypeRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 10,
+  },
+  docTypeBtn: {
+    flex: 1,
+    minHeight: 38,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: THEME.borderUi,
+    backgroundColor: THEME.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+  },
+  docTypeBtnActive: {
+    backgroundColor: THEME.primary,
+    borderColor: THEME.primary,
+  },
+  docTypeBtnText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: THEME.textBody,
+  },
+  docTypeBtnTextActive: {
+    color: THEME.surface,
+    fontWeight: '700',
+  },
+  docSubTypeRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 10,
+  },
+  docSubBtn: {
+    flex: 1,
+    minHeight: 34,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: THEME.borderUi,
+    backgroundColor: THEME.surfaceSub,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+  },
+  docSubBtnActive: {
+    borderColor: THEME.primary,
+    backgroundColor: '#E0EAFF',
+  },
+  docSubBtnText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: THEME.textMuted,
+  },
+  docSubBtnTextActive: {
     color: THEME.primary,
     fontWeight: '700',
   },

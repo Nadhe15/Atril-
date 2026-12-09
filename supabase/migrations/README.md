@@ -13,6 +13,7 @@
 | `20261205` | `20261205_v5_security_rls_and_indexes.sql` | `20261205_v5_security_rls_and_indexes.down.sql` | Auditoría integral de seguridad y escalabilidad: cierra escalación a admin, elimina exposición PII en `usuarios` con vista pública `docentes_publicos_v5`, cierra `movimientos_escrow`, endurece `perfiles_profesores`/`conversaciones`/`mensajes`/`resenas_profesores`, añade constraint LOPNNA e índices de consulta. |
 | `20261206` | `20261206_v5_muro_publico_artista.sql` | `20261206_v5_muro_publico_artista.down.sql` | Muro Público del Artista: añade `trayectoria` y `muestras_multimedia` (JSONB, máximo 6 enlaces), trigger de protección sobre `verificado_fundaoboe`, RLS propia del docente verificado y actualización de `docentes_publicos_v5`. |
 | `20261207` | `20261207_v5_seguidores_profesores.sql` | `20261207_v5_seguidores_profesores.down.sql` | Crea `public.seguidores_profesores` (`UNIQUE(alumno_id, profesor_id)`), índices y RLS estricta para la sección Explorar / Siguiendo del Muro de Artistas. |
+| `20261208` | `20261208_v5_virginia_auth_doc_and_wall.sql` | `20261208_v5_virginia_auth_doc_and_wall.down.sql` | Agrega `muro_publico` en `public.perfiles_profesores`, actualiza `public.docentes_publicos_v5`, crea índice en `upper(cedula_identidad)` y función `resolver_correo_por_documento(TEXT)` para login por documento. |
 
 ## Ejecución Reproducible y Rollback
 
@@ -24,7 +25,8 @@ psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261204_v5_re
 psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261205_v5_security_rls_and_indexes.sql
 psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261206_v5_muro_publico_artista.sql
 psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261207_v5_seguidores_profesores.sql
+psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261208_v5_virginia_auth_doc_and_wall.sql
 
 # Revertir última migración (Rollback controlado)
-psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261207_v5_seguidores_profesores.down.sql
+psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261208_v5_virginia_auth_doc_and_wall.down.sql
 ```

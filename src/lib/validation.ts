@@ -16,6 +16,68 @@ export const MAX_BIO_LENGTH = 800;
 export const MAX_TRAYECTORIA_LENGTH = 1200;
 export const MAX_MUESTRAS_MULTIMEDIA = 6;
 
+export type TipoDocumentoIdentidad = 'cedula_v' | 'cedula_e' | 'pasaporte';
+
+/**
+ * Normaliza un documento de identidad (cédula V-/E- o pasaporte P-) eliminando espacios
+ * y guiones redundantes sin duplicar el prefijo cuando el usuario ya lo ingresó.
+ */
+export function formatearDocumentoIdentidad(
+  tipo: TipoDocumentoIdentidad,
+  numeroRaw: string
+): string {
+  const limpio = (numeroRaw || '').trim().toUpperCase();
+  if (!limpio) return '';
+
+  const sinPrefijo = limpio.replace(/^(?:[VEP](?:\s*-+\s*|\s+))+/i, '');
+
+  if (tipo === 'cedula_v' || tipo === 'cedula_e') {
+    const soloDigitos = sinPrefijo.replace(/\D+/g, '');
+    if (!soloDigitos) return '';
+    return `${tipo === 'cedula_v' ? 'V' : 'E'}-${soloDigitos}`;
+  }
+
+  const alfanumericoMayusculas = sinPrefijo.replace(/[^A-Z0-9]/g, '');
+  if (!alfanumericoMayusculas) return '';
+  return `P-${alfanumericoMayusculas}`;
+}
+
+/**
+ * Valida formato y longitud de un documento de identidad (V-/E-: 5..12 dígitos;
+ * Pasaporte P-: 5..15 caracteres alfanuméricos).
+ */
+export function validarDocumentoIdentidad(
+  tipo: TipoDocumentoIdentidad,
+  numeroRaw: string
+): { esValido: boolean; documentoNormalizado: string; error?: string } {
+  const documentoNormalizado = formatearDocumentoIdentidad(tipo, numeroRaw);
+
+  if (tipo === 'cedula_v' || tipo === 'cedula_e') {
+    const cuerpo = documentoNormalizado.replace(/^[VE]-/, '');
+    if (!/^\d{5,12}$/.test(cuerpo)) {
+      return {
+        esValido: false,
+        documentoNormalizado,
+        error:
+          tipo === 'cedula_v'
+            ? 'Ingresa una cédula (V-) válida de 5 a 12 dígitos.'
+            : 'Ingresa una cédula de extranjero (E-) válida de 5 a 12 dígitos.',
+      };
+    }
+    return { esValido: true, documentoNormalizado };
+  }
+
+  const cuerpoPasaporte = documentoNormalizado.replace(/^P-/, '');
+  if (!/^[A-Z0-9]{5,15}$/.test(cuerpoPasaporte)) {
+    return {
+      esValido: false,
+      documentoNormalizado,
+      error: 'Ingresa un pasaporte válido de 5 a 15 caracteres alfanuméricos.',
+    };
+  }
+  return { esValido: true, documentoNormalizado };
+}
+
 export type PlataformaMultimediaPermitida =
   | 'youtube'
   | 'vimeo'
@@ -221,6 +283,9 @@ export interface FormValidationInput {
   telefono: string;
   email: string;
   password: string;
+  confirmPassword?: string;
+  modoLogin?: 'email' | TipoDocumentoIdentidad;
+  documentoLogin?: string;
   areaDocente?: string;
   nombreRepresentante?: string;
   cedulaRepresentante?: string;
@@ -328,7 +393,19 @@ export function validarFormularioAuthV5(input: FormValidationInput): {
     }
   }
 
-  if (!input.email.trim() || !REGEX_EMAIL.test(input.email.trim())) {
+  const usaDocumentoLogin =
+    input.modoAuth === 'login' &&
+    Boolean(input.modoLogin && input.modoLogin !== 'email');
+
+  if (usaDocumentoLogin && input.modoLogin && input.modoLogin !== 'email') {
+    const checkDoc = validarDocumentoIdentidad(
+      input.modoLogin,
+      input.documentoLogin || ''
+    );
+    if (!checkDoc.esValido && checkDoc.error) {
+      errores.documentoLogin = checkDoc.error;
+    }
+  } else if (!input.email.trim() || !REGEX_EMAIL.test(input.email.trim())) {
     errores.email = 'Ingresa un correo electrónico válido (ej. usuario@correo.com).';
   }
 
@@ -336,6 +413,12 @@ export function validarFormularioAuthV5(input: FormValidationInput): {
     const checkPwd = validarFortalezaContrasena(input.password);
     if (!checkPwd.esValida && checkPwd.error) {
       errores.password = checkPwd.error;
+    }
+    if (
+      input.confirmPassword !== undefined &&
+      input.confirmPassword !== input.password
+    ) {
+      errores.confirmPassword = 'Las contraseñas no coinciden.';
     }
   } else if (!input.password || !input.password.trim()) {
     errores.password = 'Ingresa tu contraseña.';

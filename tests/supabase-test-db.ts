@@ -47,6 +47,7 @@ class SupabaseTestDatabase {
           modalidades: ['online_en_vivo'],
           nivel_docente: 'Maestro Titular • Solista Fundaoboe',
           verificado_fundaoboe: true,
+          muro_publico: true,
           usuarios: {
             id: '99999999-9999-9999-9999-999999999999',
             nombre_completo: 'Mtro. José Gregorio Sanabria',
@@ -178,6 +179,7 @@ class QueryBuilder {
         nivel_docente: row.nivel_docente,
         muestras_multimedia: row.muestras_multimedia,
         verificado_fundaoboe: row.verificado_fundaoboe,
+        muro_publico: row.muro_publico,
         usuarios: u ? { id: u.id, nombre_completo: u.nombre_completo } : null,
       };
     }
@@ -409,6 +411,35 @@ export const supabase = {
 
   from(table: string) {
     return new QueryBuilder(table);
+  },
+
+  async rpc(fnName: string, params?: Record<string, unknown>) {
+    if (fnName === 'resolver_correo_por_documento') {
+      const docNormalizado = String(params?.p_documento ?? '')
+        .replace(/\s+/g, '')
+        .toUpperCase();
+      if (!docNormalizado) {
+        return { data: null, error: null };
+      }
+      const usuario = testDb.tables.usuarios.find(
+        (u) =>
+          String(u.cedula_identidad ?? '')
+            .replace(/\s+/g, '')
+            .toUpperCase() === docNormalizado
+      );
+      return {
+        data: usuario ? String(usuario.email) : null,
+        error: null,
+      };
+    }
+
+    return {
+      data: null,
+      error: {
+        code: '42883',
+        message: `Could not find the function public.${fnName} in the schema cache`,
+      },
+    };
   },
 
   channel(name: string) {

@@ -318,16 +318,88 @@ export async function registrarUsuarioUnificado(
 export const signUpUnified = registrarUsuarioUnificado;
 
 /**
- * Inicio de sesión unificado v5.0 (SEG-04 / ROB-01):
+ * Inicio de sesión unificado (SEG-04 / ROB-01):
+ * Soporta correo electrónico o documento de identidad (cédula V-/E- o pasaporte P-).
  * Requiere autenticación JWT válida en Supabase Auth y lee el estado autoritativo de `public.usuarios`.
  */
 export async function iniciarSesionUnificado(
-  email: string,
-  password: string
+  identificador: string,
+  password: string,
+  opts?: { tipoIdentificador?: 'email' | 'documento' }
 ): Promise<PerfilUsuarioAtril> {
   const correlationId = createCorrelationId('auth');
   const startedAt = Date.now();
-  const emailLimpio = (email || '').trim().toLowerCase();
+  const rawIdentificador = (identificador || '').trim();
+  const esDocumento =
+    opts?.tipoIdentificador === 'documento' ||
+    (opts?.tipoIdentificador !== 'email' &&
+      rawIdentificador.length > 0 &&
+      !rawIdentificador.includes('@'));
+
+  let emailLimpio = rawIdentificador.toLowerCase();
+
+  if (esDocumento) {
+    const pDocumento = rawIdentificador.replace(/\s+/g, '').toUpperCase();
+    if (!pDocumento) {
+      throw new Error(
+        'Documento o contraseña incorrectos. Verifica tus datos e intenta de nuevo.'
+      );
+    }
+
+    const { data: emailResuelto, error: rpcError } = await supabase.rpc(
+      'resolver_correo_por_documento',
+      { p_documento: pDocumento }
+    );
+
+    if (rpcError) {
+      const errCode = (rpcError as { code?: string }).code || '';
+      const errMsg = (rpcError.message || '').toLowerCase();
+      if (
+        errCode === '42883' ||
+        errMsg.includes('could not find the function') ||
+        errMsg.includes('function')
+      ) {
+        logger.warn({
+          flow: 'auth_login',
+          action: 'resolver_correo_por_documento',
+          correlationId,
+          status: 'error',
+          durationMs: Date.now() - startedAt,
+          error: rpcError,
+          errorCode: 'AUTH_DOC_RPC_MISSING',
+        });
+        throw new Error(
+          'El acceso por cédula o pasaporte requiere aplicar la migración 20261208 en Supabase. Mientras tanto, ingresa con tu correo electrónico.'
+        );
+      }
+
+      if (errMsg.includes('fetch') || errMsg.includes('network')) {
+        throw new Error(
+          'No se pudo conectar con Supabase. Verifica tu conexión o las variables reales del archivo .env.'
+        );
+      }
+
+      throw new Error(
+        'Documento o contraseña incorrectos. Verifica tus datos e intenta de nuevo.'
+      );
+    }
+
+    if (typeof emailResuelto !== 'string' || !emailResuelto.trim()) {
+      logger.warn({
+        flow: 'auth_login',
+        action: 'iniciar_sesion_documento_no_encontrado',
+        correlationId,
+        status: 'denied',
+        durationMs: Date.now() - startedAt,
+        errorCode: 'AUTH_INVALID_CREDENTIALS',
+      });
+      throw new Error(
+        'Documento o contraseña incorrectos. Verifica tus datos e intenta de nuevo.'
+      );
+    }
+
+    emailLimpio = emailResuelto.trim().toLowerCase();
+  }
 
   const { data: signInData, error: signInError } =
     await supabase.auth.signInWithPassword({
@@ -343,6 +415,8 @@ export async function iniciarSesionUnificado(
         ? 'Debes confirmar tu correo electrónico antes de iniciar sesión. Revisa tu bandeja de entrada.'
         : msgLower.includes('fetch') || msgLower.includes('network')
         ? 'No se pudo conectar con Supabase. Verifica tu conexión o las variables reales del archivo .env.'
+        : esDocumento
+        ? 'Documento o contraseña incorrectos. Verifica tus datos e intenta de nuevo.'
         : 'Correo o contraseña incorrectos. Verifica tus datos e intenta de nuevo.';
     const err = new Error(mensajeSeguro);
     logger.warn({

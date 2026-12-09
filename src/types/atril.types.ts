@@ -21,6 +21,8 @@ export type NivelMusical = 'iniciacion' | 'intermedio' | 'avanzado' | 'audicion_
 
 export type TipoEstudiante = 'apoderado' | 'estudiante_adulto';
 
+export type TipoDocumentoIdentidad = 'cedula_v' | 'cedula_e' | 'pasaporte';
+
 export interface Usuario {
   id: string;
   email: string;
@@ -67,6 +69,7 @@ export interface PerfilProfesor {
   instrumentos: string[];
   modalidades: ModalidadImparticion[];
   verificado_fundaoboe: boolean;
+  muro_publico?: boolean | null;
   nivel_docente?: string;
   muestras_multimedia?: MuestraMultimediaArtista[] | null;
   created_at?: string;
@@ -89,6 +92,7 @@ export interface DocenteCatalogoItem {
   nivel_docente: string;
   muestrasMultimedia: MuestraMultimediaArtista[];
   verificado_fundaoboe: boolean;
+  muroPublico?: boolean;
   /** True solo cuando el perfil proviene del respaldo demostrativo (sin fila real en Supabase) */
   esDemo?: boolean;
 }
@@ -102,6 +106,7 @@ export interface ActualizarMuroArtistaInput {
   areasCertificadas: string[];
   nivelDocente?: string;
   muestrasMultimedia: MuestraMultimediaArtista[];
+  muroPublico?: boolean;
 }
 
 export interface ConversacionRow {
@@ -158,6 +163,7 @@ export interface FiltrosCatalogoDocentes {
   modalidad?: ModalidadClase;
   area?: string;
   instrumento?: string;
+  soloMuroPublico?: boolean;
   limit?: number;
   offset?: number;
 }
