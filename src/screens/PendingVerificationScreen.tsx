@@ -136,7 +136,7 @@ export default function PendingVerificationScreen({
               {esSuspendido
                 ? 'Tu cuenta fue suspendida por el comité de Fundaoboe. Escribe al correo oficial para aclarar tu situación.'
                 : esDocente
-                ? 'Para garantizar la calidad académica y seguridad 100 % online, los docentes pasan por revisión documental y entrevista con Fundaoboe.'
+                ? 'Para garantizar la calidad académica y seguridad institucional, los docentes pasan por revisión documental y entrevista con Fundaoboe.'
                 : 'Por seguridad de toda la comunidad (y resguardo LOPNNA), todas las cuentas pasan por verificación de Fundaoboe antes de acceder al chat y perfiles completos.'}
             </Text>
           </View>

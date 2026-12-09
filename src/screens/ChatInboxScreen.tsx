@@ -92,7 +92,7 @@ export default function ChatInboxScreen({
         <View style={{ flex: 1 }}>
           <Text style={styles.title}>Mensajes internos</Text>
           <Text style={styles.subtitle}>
-            Coordinación directa de tus clases 100 % online con cuentas verificadas.
+            Coordinación directa de tus clases con cuentas verificadas por Fundaoboe.
           </Text>
         </View>
         <AppButton

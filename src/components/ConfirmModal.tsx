@@ -5,6 +5,7 @@
 import React from 'react';
 import { Modal, StyleSheet, Text, View } from 'react-native';
 import THEME, { RADII, SHADOWS } from '../constants/theme';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 import AppButton from './AppButton';
 import AppIcon from './AppIcon';
 
@@ -31,6 +32,8 @@ export default function ConfirmModal({
   onConfirm,
   onCancel,
 }: ConfirmModalProps) {
+  useEscapeKey(visible && !loading, onCancel);
+
   return (
     <Modal
       visible={visible}

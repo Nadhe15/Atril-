@@ -23,6 +23,7 @@ import {
   limpiarNumeroLocal,
   obtenerPaisPorIso,
 } from '../constants/countryCodes';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 import AppIcon from './AppIcon';
 
 export interface PhoneCountryInputProps {
@@ -47,6 +48,11 @@ export default function PhoneCountryInput({
   const [modalVisible, setModalVisible] = useState(false);
   const [busqueda, setBusqueda] = useState('');
   const [focused, setFocused] = useState(false);
+
+  useEscapeKey(modalVisible, () => {
+    setModalVisible(false);
+    setBusqueda('');
+  });
 
   const paisActivo = useMemo(() => obtenerPaisPorIso(countryIso), [countryIso]);
   const paisesFiltrados = useMemo(

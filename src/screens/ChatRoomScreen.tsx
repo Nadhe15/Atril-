@@ -227,7 +227,7 @@ export default function ChatRoomScreen({
             {nombreContraparte}
           </Text>
           <Text style={styles.headerSub} numberOfLines={1}>
-            {conversacion.area_interes || 'Cátedra 100 % online'}
+            {conversacion.area_interes || 'Cátedra musical'}
           </Text>
         </View>
 
@@ -269,7 +269,7 @@ export default function ChatRoomScreen({
           <View style={styles.centerState}>
             <Text style={styles.emptyTitle}>Inicia la coordinación de tu clase</Text>
             <Text style={styles.stateText}>
-              Escribe el primer mensaje para acordar horario y repertorio 100 % online.
+              Escribe el primer mensaje para acordar horario y repertorio con tu docente.
             </Text>
           </View>
         ) : (

@@ -134,6 +134,8 @@ export default function ArtistMediaWall({
                             source={{
                               uri: `https://i.ytimg.com/vi/${youtubeId}/hqdefault.jpg`,
                             }}
+                            alt={`Miniatura de ${m.titulo}`}
+                            accessibilityLabel={`Miniatura de ${m.titulo}`}
                             style={styles.thumbImg}
                             resizeMode="cover"
                           />

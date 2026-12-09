@@ -77,7 +77,7 @@ export default function SplashScreen({ onEnter }: SplashScreenProps) {
           </View>
 
           <View style={styles.goldBadge}>
-            <Text style={styles.goldBadgeText}>FUNDAOBOE · 100 % ONLINE</Text>
+            <Text style={styles.goldBadgeText}>FUNDAOBOE · FORMACIÓN MUSICAL</Text>
           </View>
 
           <Text style={styles.tagline}>

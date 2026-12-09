@@ -6,6 +6,7 @@ import React from 'react';
 import { Linking, Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
 import THEME, { RADII, SHADOWS } from '../constants/theme';
 import { AVISO_LEGAL_LOPNNA_MENORES } from '../constants/lopnna';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 import AppButton from './AppButton';
 
 export type LegalTab = 'privacidad' | 'terminos' | 'borrado';
@@ -21,6 +22,8 @@ export default function LegalModal({
   initialSection = 'privacidad',
   onClose,
 }: LegalModalProps) {
+  useEscapeKey(visible, onClose);
+
   const titulo =
     initialSection === 'terminos'
       ? 'Términos de Uso — ATRIL (Fundaoboe)'
@@ -45,9 +48,9 @@ export default function LegalModal({
               <View style={styles.section}>
                 <Text style={styles.heading}>1. Datos mínimos recopilados</Text>
                 <Text style={styles.body}>
-                  ATRIL v5.0 recopila únicamente los datos necesarios para la acreditación
-                  institucional ante Fundaoboe (nombre, correo, documento de identidad, teléfono y,
-                  para menores de 18 años, datos del representante legal).
+                  ATRIL recopila únicamente los datos necesarios para la acreditación institucional
+                  ante Fundaoboe (Caracas, Venezuela): nombre, correo, documento de identidad,
+                  teléfono y, para menores de 18 años, datos del representante legal.
                 </Text>
 
                 <Text style={styles.heading}>2. Privacidad y aislamiento (RLS)</Text>
@@ -63,15 +66,22 @@ export default function LegalModal({
                   Los menores nunca tienen perfil público y sus nombres completos se enmascaran en
                   cualquier valoración pública.
                 </Text>
+
+                <Text style={styles.heading}>4. Almacenamiento técnico y sin rastreadores</Text>
+                <Text style={styles.body}>
+                  ATRIL no utiliza cookies publicitarias ni rastreadores de terceros; emplea
+                  únicamente almacenamiento técnico estrictamente necesario para mantener tu sesión
+                  autenticada ante Fundaoboe (Caracas, Venezuela).
+                </Text>
               </View>
             )}
 
             {initialSection === 'terminos' && (
               <View style={styles.section}>
-                <Text style={styles.heading}>1. Alcance 100 % online</Text>
+                <Text style={styles.heading}>1. Alcance institucional</Text>
                 <Text style={styles.body}>
-                  ATRIL v5.0 es una plataforma institucional de formación musical 100 % online
-                  operada por Fundaoboe (Fundación Venezolana del Oboe). No procesa pagos ni
+                  ATRIL es una plataforma institucional de formación musical operada por Fundaoboe
+                  (Fundación Venezolana del Oboe, Caracas, Venezuela). No procesa pagos ni
                   billeteras digitales dentro de la aplicación.
                 </Text>
 
