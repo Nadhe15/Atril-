@@ -99,8 +99,28 @@ export function createStagingServer(options = {}) {
     }
   }
 
-  function sendJson(res, statusCode, correlationId, payload) {
+const CORRELATION_ID_REGEX = /^[a-zA-Z0-9._-]{1,64}$/;
+
+const SECURITY_HEADERS = {
+  'X-Frame-Options': 'DENY',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+  'Content-Security-Policy':
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; font-src 'self' data:; frame-ancestors 'none';",
+};
+
+function sanitizeCorrelationId(rawHeader) {
+  if (typeof rawHeader === 'string') {
+    const clean = rawHeader.trim();
+    if (CORRELATION_ID_REGEX.test(clean)) return clean;
+  }
+  return createCorrelationId('atril');
+}
+
+function sendJson(res, statusCode, correlationId, payload) {
     res.writeHead(statusCode, {
+      ...SECURITY_HEADERS,
       'Content-Type': 'application/json; charset=utf-8',
       'X-Correlation-Id': correlationId,
       'Cache-Control': 'no-store',
@@ -163,10 +183,7 @@ export function createStagingServer(options = {}) {
   const server = http.createServer((req, res) => {
     const reqStart = process.hrtime.bigint();
     const incomingCorr = req.headers['x-correlation-id'];
-    const correlationId =
-      typeof incomingCorr === 'string' && incomingCorr.trim().length > 0
-        ? incomingCorr.trim()
-        : createCorrelationId('atril');
+    const correlationId = sanitizeCorrelationId(incomingCorr);
 
     const urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
     const pathname = urlObj.pathname;
@@ -306,14 +323,29 @@ export function createStagingServer(options = {}) {
         return;
       }
 
-      // 5. Servir artefacto web estático (Expo Web staging bundle en dist/)
+      // 5. Servir artefacto web estático con verificación estricta anti-traversal (SEG-06)
+      const resolvedDist = path.resolve(distDir);
       const sanitizedRelPath = path
         .normalize(pathname === '/' ? '/index.html' : pathname)
         .replace(/^(\.\.(\/|\\|$))+/, '');
-      let targetFile = path.join(distDir, sanitizedRelPath);
+      let targetFile = path.resolve(resolvedDist, sanitizedRelPath.replace(/^[/\\]+/, ''));
+
+      if (
+        targetFile !== resolvedDist &&
+        !targetFile.startsWith(resolvedDist + path.sep)
+      ) {
+        finalStatus = 403;
+        sendJson(res, 403, correlationId, {
+          status: 'forbidden',
+          message: 'Ruta solicitada fuera del directorio permitido.',
+          correlationId,
+        });
+        finalizeRequest();
+        return;
+      }
 
       if (!fs.existsSync(targetFile) || fs.statSync(targetFile).isDirectory()) {
-        targetFile = path.join(distDir, 'index.html');
+        targetFile = path.join(resolvedDist, 'index.html');
       }
 
       if (!fs.existsSync(targetFile)) {
@@ -337,6 +369,7 @@ export function createStagingServer(options = {}) {
       const content = fs.readFileSync(targetFile);
       finalStatus = 200;
       res.writeHead(200, {
+        ...SECURITY_HEADERS,
         'Content-Type': contentType,
         'X-Correlation-Id': correlationId,
       });

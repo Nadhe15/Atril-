@@ -11,12 +11,16 @@ import {
   listarUsuariosVerificacion,
   obtenerUsuarioDeCacheAdmin,
   sincronizarUsuarioEnCacheAdmin,
+  limpiarCacheAdmin,
 } from '../src/services/adminService';
 import {
   registrarUsuarioUnificado,
   iniciarSesionUnificado,
+  consultarEstadoVerificacionActual,
   getCurrentSessionUser,
   signOut,
+  cerrarSesionGlobal,
+  cambiarContrasenaActual,
   signUpStudent,
   signInStudent,
   registrarUsuarioConRol,
@@ -26,6 +30,9 @@ import {
   AREAS_CATEDRAS_OFICIALES,
   obtenerCatalogoDocentes,
   obtenerDocentePorId,
+  obtenerPerfilDocentePropio,
+  guardarMuroPublicoArtista,
+  sanitizarMuestrasMultimedia,
 } from '../src/services/teacherCatalogService';
 import {
   obtenerOCrearConversacion,
@@ -33,6 +40,7 @@ import {
   obtenerMensajes,
   enviarMensaje,
   suscribirMensajesConversacion,
+  limpiarCacheChat,
 } from '../src/services/chatService';
 import {
   validarEntradaResena,
@@ -42,80 +50,34 @@ import {
   obtenerResumenValoracionesMultiples,
   resetCacheResenasLocal,
 } from '../src/services/reviewService';
+import {
+  validarFormularioAuthV5,
+  validarFortalezaContrasena,
+  formatearNombrePublicoResena,
+  esIdentificadorSeguro,
+  validarUrlMuestraMultimedia,
+  extraerYoutubeVideoId,
+  validarMuestraMultimedia,
+  validarMuroPublicoArtista,
+  formatearDocumentoIdentidad,
+  validarDocumentoIdentidad,
+} from '../src/lib/validation';
+import { sanitizeLogMetadata, emitStructuredLog } from '../src/lib/logger';
+import {
+  COUNTRY_DIAL_CODES,
+  DEFAULT_COUNTRY_ISO,
+  filtrarPaisesPorBusqueda,
+  formatearTelefonoInternacional,
+  obtenerPaisPorIso,
+  validarNumeroTelefonoLocal,
+} from '../src/constants/countryCodes';
+import {
+  listarProfesoresSeguidos,
+  seguirProfesor,
+  dejarDeSeguirProfesor,
+  limpiarCacheSeguidos,
+} from '../src/services/followService';
 import { testDb } from './supabase-test-db';
-
-/**
- * Función pura de validación de formulario de registro unificado v5.0
- * (espejo verificable de las reglas de negocio de AuthLandingScreen.tsx, incluyendo LOPNNA).
- */
-const REGEX_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-interface FormValidationInput {
-  modoAuth: 'login' | 'registro';
-  rolRegistro: 'estudiante' | 'docente';
-  esMenorEdad: boolean;
-  nombreCompleto: string;
-  cedula: string;
-  telefono: string;
-  email: string;
-  password: string;
-  areaDocente?: string;
-  nombreRepresentante?: string;
-  cedulaRepresentante?: string;
-}
-
-function validarFormularioAuthV5(input: FormValidationInput): {
-  esValido: boolean;
-  errores: Record<string, string>;
-} {
-  const errores: Record<string, string> = {};
-
-  if (input.modoAuth === 'registro') {
-    if (!input.nombreCompleto.trim() || input.nombreCompleto.trim().length < 3) {
-      errores.nombreCompleto = 'Ingresa nombre y apellido completos.';
-    }
-    if (!input.cedula.trim() || input.cedula.trim().length < 5) {
-      errores.cedula = 'Ingresa un número de cédula o documento válido.';
-    }
-    if (!input.telefono.trim() || input.telefono.trim().length < 7) {
-      errores.telefono = 'Ingresa un teléfono de contacto válido.';
-    }
-
-    if (input.rolRegistro === 'docente') {
-      if (!input.areaDocente || !input.areaDocente.trim()) {
-        errores.areaDocente = 'Selecciona o indica tu área o cátedra principal.';
-      }
-    } else if (input.esMenorEdad) {
-      if (
-        !input.nombreRepresentante ||
-        input.nombreRepresentante.trim().length < 3
-      ) {
-        errores.nombreRepresentante =
-          'Ingresa el nombre y apellido del padre o representante legal.';
-      }
-      if (
-        !input.cedulaRepresentante ||
-        input.cedulaRepresentante.trim().length < 5
-      ) {
-        errores.cedulaRepresentante =
-          'Ingresa la cédula de identidad del representante legal.';
-      }
-    }
-  }
-
-  if (!input.email.trim() || !REGEX_EMAIL.test(input.email.trim())) {
-    errores.email = 'Ingresa un correo electrónico válido (ej. usuario@correo.com).';
-  }
-
-  if (!input.password || input.password.length < 6) {
-    errores.password = 'La contraseña debe tener al menos 6 caracteres.';
-  }
-
-  return {
-    esValido: Object.keys(errores).length === 0,
-    errores,
-  };
-}
 
 describe('1. PRUEBAS UNITARIAS — ATRIL v5.0 (CU-001 a CU-013)', () => {
   beforeEach(() => {
@@ -145,7 +107,7 @@ describe('1. PRUEBAS UNITARIAS — ATRIL v5.0 (CU-001 a CU-013)', () => {
     assert.equal(normalizarEstadoVerificacion(undefined), 'pendiente');
   });
 
-  it('CU-003: validarFormularioAuthV5 valida límites exactos para estudiante adulto (3, 5, 7, 6 chars)', () => {
+  it('CU-003: validarFormularioAuthV5 valida límites exactos para estudiante adulto (3, 5, 7, 8 chars)', () => {
     const casoLimiteValido = validarFormularioAuthV5({
       modoAuth: 'registro',
       rolRegistro: 'estudiante',
@@ -154,7 +116,7 @@ describe('1. PRUEBAS UNITARIAS — ATRIL v5.0 (CU-001 a CU-013)', () => {
       cedula: '12345',
       telefono: '0412000',
       email: 'test.adulto@example.org',
-      password: '123456',
+      password: 'Oboe2026',
     });
     assert.equal(casoLimiteValido.esValido, true);
     assert.deepEqual(casoLimiteValido.errores, {});
@@ -167,7 +129,7 @@ describe('1. PRUEBAS UNITARIAS — ATRIL v5.0 (CU-001 a CU-013)', () => {
       cedula: '1234',
       telefono: '123456',
       email: 'correo-sin-arroba',
-      password: '12345',
+      password: '1234567',
     });
     assert.equal(casoInvalido.esValido, false);
     assert.ok(casoInvalido.errores.nombreCompleto);
@@ -262,10 +224,7 @@ describe('1. PRUEBAS UNITARIAS — ATRIL v5.0 (CU-001 a CU-013)', () => {
     const porOnline = await obtenerCatalogoDocentes({ modalidad: 'online_en_vivo' });
     assert.ok(porOnline.length >= 1);
     assert.ok(
-      porOnline.every(
-        (d) =>
-          d.modalidades.includes('online_en_vivo') || d.modalidades.includes('hibrido')
-      )
+      porOnline.every((d) => d.modalidades.includes('online_en_vivo'))
     );
 
     const inexistente = await obtenerCatalogoDocentes({ area: 'Trompeta Espacial 999' });
@@ -919,4 +878,507 @@ describe('5. RESEÑAS Y VALORACIONES POST-ACTIVIDAD — US-06 (CU-017, CI-011 y 
     assert.match(resenasPerfil[0].comentario, /respiración y afinación/);
   });
 });
+
+describe('6. AUDITORÍA DE SEGURIDAD Y ROBUSTEZ — SEG-01..07 y ROB-01..04', () => {
+  beforeEach(() => {
+    testDb.reset();
+    limpiarCacheAdmin();
+    limpiarCacheChat();
+    resetCacheResenasLocal();
+  });
+
+  it('SEG-01: normalizarRolV5 nunca eleva a admin por correo y solo confía en rol explícito', () => {
+    assert.equal(normalizarRolV5('estudiante'), 'estudiante');
+    assert.equal(normalizarRolV5(''), 'estudiante');
+    assert.equal(normalizarRolV5('admin'), 'admin');
+  });
+
+  it('SEG-05 y SEG-06: enmascara menores LOPNNA en reseñas, bloquea inyección en filtros y redacta arrays/errores', () => {
+    const publicoMenor = formatearNombrePublicoResena('Mateo Mendoza', true);
+    assert.doesNotMatch(publicoMenor, /Mateo/i);
+    assert.match(publicoMenor, /Estudiante Verificado/i);
+
+    assert.equal(esIdentificadorSeguro('99999999-9999-9999-9999-999999999999'), true);
+    assert.equal(esIdentificadorSeguro('id,rol.eq.admin'), false);
+
+    const metaLimpia = sanitizeLogMetadata({
+      lista: ['correo@ejemplo.com', 'V-28123456', '+58 412-5550192'],
+    });
+    const arr = metaLimpia?.lista as string[];
+    assert.equal(arr[0], '[REDACTED_EMAIL]');
+    assert.equal(arr[1], '[REDACTED_ID]');
+    assert.equal(arr[2], '[REDACTED_PHONE]');
+
+    const logEntry = emitStructuredLog({
+      level: 'error',
+      flow: 'audit',
+      action: 'test_error_redaction',
+      error: new Error('Fallo para usuario@dominio.com con V-12345678'),
+    });
+    assert.doesNotMatch(logEntry.error?.message || '', /usuario@dominio\.com/);
+    assert.doesNotMatch(logEntry.error?.message || '', /V-12345678/);
+  });
+
+  it('ROB-01 y ROB-04: cuenta suspendida prevalece sobre caché, signOut purga cachés y docente inexistente falla explícitamente', async () => {
+    const est = await registrarUsuarioUnificado({
+      nombreCompleto: 'Estudiante Suspensión',
+      cedula: 'V-29000111',
+      telefono: '+58 412-5550111',
+      email: 'susp.test@example.org',
+      password: 'Password2026!',
+      rol: 'estudiante',
+      esMenor: false,
+    });
+    await aprobarUsuario(est.id);
+    await suspenderUsuario(est.id);
+
+    const estadoActual = await consultarEstadoVerificacionActual({
+      ...est,
+      estado_verificacion: 'verificado',
+    });
+    assert.equal(estadoActual.estado_verificacion, 'suspendido');
+
+    await signOut();
+    assert.equal(obtenerUsuarioDeCacheAdmin(est.id), undefined);
+
+    await assert.rejects(
+      () => obtenerDocentePorId('profesor-que-no-existe'),
+      /No se encontró un perfil de docente verificado/
+    );
+  });
+});
+
+describe('7. MURO PÚBLICO DEL ARTISTA — CU-018, CI-012 y E2E-004', () => {
+  beforeEach(() => {
+    testDb.reset();
+    limpiarCacheAdmin();
+    limpiarCacheChat();
+    resetCacheResenasLocal();
+  });
+
+  it('CU-018: validarUrlMuestraMultimedia acepta solo plataformas musicales HTTPS y bloquea protocolos/dominios inseguros', () => {
+    const yt = validarUrlMuestraMultimedia('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
+    assert.equal(yt.valida, true);
+    assert.equal(yt.plataforma, 'youtube');
+    assert.equal(yt.youtubeId, 'aqz-KE-bpKQ');
+
+    const ytShort = validarUrlMuestraMultimedia('https://youtu.be/aqz-KE-bpKQ');
+    assert.equal(ytShort.valida, true);
+    assert.equal(extraerYoutubeVideoId('https://youtu.be/aqz-KE-bpKQ'), 'aqz-KE-bpKQ');
+
+    assert.equal(validarUrlMuestraMultimedia('https://vimeo.com/123456789').plataforma, 'vimeo');
+    assert.equal(
+      validarUrlMuestraMultimedia('https://soundcloud.com/fundaoboe/obra-sinfonica').plataforma,
+      'soundcloud'
+    );
+    assert.equal(
+      validarUrlMuestraMultimedia('https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT').plataforma,
+      'spotify'
+    );
+    assert.equal(
+      validarUrlMuestraMultimedia('https://drive.google.com/file/d/abc123/view').plataforma,
+      'google_drive'
+    );
+
+    // Bloqueo estricto de XSS, HTTP inseguro y enlaces de contacto/pago por fuera de Fundaoboe
+    assert.equal(validarUrlMuestraMultimedia('javascript:alert(1)').valida, false);
+    assert.equal(validarUrlMuestraMultimedia('http://www.youtube.com/watch?v=aqz-KE-bpKQ').valida, false);
+    assert.equal(validarUrlMuestraMultimedia('https://wa.me/584121234567').valida, false);
+    assert.equal(validarUrlMuestraMultimedia('https://paypal.me/profesor').valida, false);
+    assert.equal(validarUrlMuestraMultimedia('https://t.me/canal_privado').valida, false);
+
+    // Sanitizador descarta muestras maliciosas o duplicadas
+    const sanitizadas = sanitizarMuestrasMultimedia([
+      { titulo: 'Concierto Oboe', tipo: 'video', url: 'https://youtu.be/aqz-KE-bpKQ' },
+      { titulo: 'Duplicado', tipo: 'video', url: 'https://youtu.be/aqz-KE-bpKQ' },
+      { titulo: 'Malicioso', tipo: 'video', url: 'javascript:alert(1)' },
+    ]);
+    assert.equal(sanitizadas.length, 1);
+    assert.equal(sanitizadas[0].plataforma, 'youtube');
+  });
+
+  it('CI-012: validarMuroPublicoArtista exige biografía >= 20 chars, cátedras y máximo 6 muestras únicas', () => {
+    const bioCorta = validarMuroPublicoArtista({
+      bio: 'Muy corta',
+      trayectoria: '',
+      areasCertificadas: ['Oboe Sinfónico'],
+      muestrasMultimedia: [],
+    });
+    assert.equal(bioCorta.esValido, false);
+    assert.ok(bioCorta.errores.bio);
+
+    const sinAreas = validarMuroPublicoArtista({
+      bio: 'Especialista en pedagogía sinfónica 100 % online con amplia experiencia.',
+      trayectoria: '',
+      areasCertificadas: [],
+      muestrasMultimedia: [],
+    });
+    assert.equal(sinAreas.esValido, false);
+
+    const sieteMuestras = Array.from({ length: 7 }, (_, i) => ({
+      titulo: `Muestra ${i + 1}`,
+      tipo: 'video' as const,
+      url: `https://vimeo.com/1000000${i}`,
+    }));
+    const exceso = validarMuroPublicoArtista({
+      bio: 'Especialista en pedagogía sinfónica 100 % online con amplia experiencia.',
+      trayectoria: 'Solista invitado.',
+      areasCertificadas: ['Oboe Sinfónico'],
+      muestrasMultimedia: sieteMuestras,
+    });
+    assert.equal(exceso.esValido, false);
+    assert.match(exceso.errores.muestrasMultimedia, /hasta 6/);
+
+    const mOk = validarMuestraMultimedia({
+      titulo: 'Recital de Fagot en vivo',
+      tipo: 'audio',
+      url: 'https://soundcloud.com/fundaoboe/recital-fagot',
+    });
+    assert.equal(mOk.esValida, true);
+  });
+
+  it('E2E-004: Docente verificado guarda su Muro Público del Artista y queda visible en el directorio público y detalle', async () => {
+    const docente = await registrarUsuarioUnificado({
+      nombreCompleto: 'Mtro. Carlos Rivera',
+      cedula: 'V-14555666',
+      telefono: '+58 414-5556677',
+      email: 'carlos.muro@example.org',
+      password: 'Password2026!',
+      rol: 'docente',
+      areaDocente: 'Guitarra Clásica',
+    });
+    await aprobarUsuario(docente.id);
+
+    const { perfil } = await guardarMuroPublicoArtista({
+      userId: docente.id,
+      nombrePublico: docente.nombre_completo,
+      bio: 'Concertista de Guitarra Clásica y pedagogo en modalidad 100 % online para estudiantes de todos los niveles.',
+      trayectoria: 'Egresado del Conservatorio Simón Bolívar; 15 años en festivales internacionales.',
+      areaPrincipal: 'Guitarra Clásica',
+      areasCertificadas: ['Guitarra Clásica', 'Cuatro Venezolano'],
+      muestrasMultimedia: [
+        {
+          id: 'm-yt-1',
+          titulo: 'Vals Venezolano No. 3 — Antonio Lauro',
+          tipo: 'video',
+          url: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ',
+          plataforma: 'youtube',
+          descripcion: 'Interpretación en sala de cámara.',
+        },
+        {
+          id: 'm-sc-2',
+          titulo: 'Estudio de arpegios en Cuatro Venezolano',
+          tipo: 'audio',
+          url: 'https://soundcloud.com/fundaoboe/arpegios-cuatro',
+          plataforma: 'soundcloud',
+        },
+      ],
+    });
+
+    assert.equal(perfil.nombre, 'Mtro. Carlos Rivera');
+    assert.equal(perfil.muestrasMultimedia.length, 2);
+    assert.match(perfil.trayectoria, /Conservatorio Simón Bolívar/);
+
+    const propio = await obtenerPerfilDocentePropio(docente.id);
+    assert.ok(propio);
+    assert.equal(propio.muestrasMultimedia.length, 2);
+
+    const directorio = await obtenerCatalogoDocentes({ area: 'Guitarra Clásica' });
+    const encontrado = directorio.find((d) => d.profesor_id === docente.id);
+    assert.ok(encontrado);
+    assert.equal(encontrado.muestrasMultimedia.length, 2);
+    assert.equal(encontrado.muestrasMultimedia[0].plataforma, 'youtube');
+  });
+});
+
+describe('8. SELECTOR DE PAÍS TELEFÓNICO Y SEGUIMIENTO DE PROFESORES — CU-019 y CI-013', () => {
+  beforeEach(() => {
+    testDb.reset();
+    limpiarCacheAdmin();
+    limpiarCacheChat();
+    resetCacheResenasLocal();
+    limpiarCacheSeguidos();
+  });
+
+  it('CU-019: Selector de países prioriza Venezuela (+58), busca Latinoamérica/Europa y normaliza E.164 sin 0 inicial ni espacios', () => {
+    const porDefecto = obtenerPaisPorIso(DEFAULT_COUNTRY_ISO);
+    assert.equal(porDefecto.iso, 'VE');
+    assert.equal(porDefecto.dialCode, '+58');
+    assert.ok(COUNTRY_DIAL_CODES.length >= 30);
+
+    // Búsqueda sin acentos por país o código
+    const mexico = filtrarPaisesPorBusqueda('mexico');
+    assert.ok(mexico.some((p) => p.iso === 'MX' && p.dialCode === '+52'));
+
+    const francia = filtrarPaisesPorBusqueda('+33');
+    assert.ok(francia.some((p) => p.iso === 'FR' && p.name === 'Francia'));
+
+    const colombia = filtrarPaisesPorBusqueda('Colombia');
+    assert.ok(colombia.some((p) => p.iso === 'CO' && p.dialCode === '+57'));
+
+    // Limpieza automática de espacios, guiones y cero inicial
+    assert.equal(
+      formatearTelefonoInternacional('+58', '0412 555-0192'),
+      '+584125550192'
+    );
+    assert.equal(
+      formatearTelefonoInternacional('+33', '06 12 34 56 78'),
+      '+33612345678'
+    );
+    assert.equal(validarNumeroTelefonoLocal('0412-5550192').esValido, true);
+    assert.equal(validarNumeroTelefonoLocal('12345').esValido, false);
+  });
+
+  it('CI-013: Estudiante sigue y deja de seguir profesores con persistencia en seguidores_profesores y bloqueo de auto-seguimiento', async () => {
+    const alumnoId = 'alumno-follow-001';
+    const prof1 = '99999999-9999-9999-9999-999999999999';
+    const prof2 = '88888888-8888-8888-8888-888888888888';
+
+    await assert.rejects(
+      () => seguirProfesor(alumnoId, alumnoId),
+      /No puedes seguir tu propio perfil/
+    );
+
+    const res1 = await seguirProfesor(alumnoId, prof1);
+    assert.equal(res1.seguido, true);
+    await seguirProfesor(alumnoId, prof2);
+
+    const lista = await listarProfesoresSeguidos(alumnoId);
+    assert.equal(lista.length, 2);
+    assert.ok(lista.includes(prof1));
+    assert.ok(lista.includes(prof2));
+
+    const resOff = await dejarDeSeguirProfesor(alumnoId, prof1);
+    assert.equal(resOff.seguido, false);
+
+    const listaFinal = await listarProfesoresSeguidos(alumnoId);
+    assert.deepEqual(listaFinal, [prof2]);
+  });
+
+  it('CU-020: cambiarContrasenaActual valida longitud mínima (>=8), coincidencia y actualiza contraseña en Supabase Auth', async () => {
+    await registrarUsuarioUnificado({
+      nombreCompleto: 'Alumno Cambio Clave',
+      cedula: 'V-29111222',
+      telefono: '+584125551122',
+      email: 'clave.test@example.org',
+      password: 'PasswordInicial1!',
+      rol: 'estudiante',
+      esMenor: false,
+    });
+
+    await assert.rejects(
+      () => cambiarContrasenaActual('1234567', '1234567'),
+      /al menos 8 caracteres/
+    );
+    await assert.rejects(
+      () => cambiarContrasenaActual('PasswordNueva2!', 'OtraClave2!'),
+      /no coinciden/
+    );
+
+    await cambiarContrasenaActual('PasswordNueva2!', 'PasswordNueva2!');
+    await signOut();
+
+    await assert.rejects(
+      () => iniciarSesionUnificado('clave.test@example.org', 'PasswordInicial1!'),
+      /incorrectos/
+    );
+    const reingreso = await iniciarSesionUnificado(
+      'clave.test@example.org',
+      'PasswordNueva2!'
+    );
+    assert.equal(reingreso.email, 'clave.test@example.org');
+  });
+
+  it('CU-021: validarFortalezaContrasena bloquea claves débiles, solo números, solo letras y contraseñas comunes (#13)', () => {
+    assert.equal(validarFortalezaContrasena('1234567').esValida, false);
+    assert.equal(validarFortalezaContrasena('12345678').esValida, false);
+    assert.equal(validarFortalezaContrasena('soloLetras').esValida, false);
+    assert.equal(validarFortalezaContrasena('password123').esValida, false);
+    assert.equal(validarFortalezaContrasena('atril123').esValida, false);
+    assert.equal(validarFortalezaContrasena('Oboe2026!').esValida, true);
+  });
+
+  it('CI-014: cerrarSesionGlobal revoca la sesión activa y purga todas las cachés locales (#14)', async () => {
+    const est = await registrarUsuarioUnificado({
+      nombreCompleto: 'Alumno Sesión Global',
+      cedula: 'V-29333444',
+      telefono: '+584125553344',
+      email: 'global.signout@example.org',
+      password: 'Password2026!',
+      rol: 'estudiante',
+      esMenor: false,
+    });
+    await aprobarUsuario(est.id);
+    await seguirProfesor(est.id, '99999999-9999-9999-9999-999999999999');
+
+    const activaAntes = await getCurrentSessionUser();
+    assert.ok(activaAntes);
+
+    await cerrarSesionGlobal();
+    const activaDespues = await getCurrentSessionUser();
+    assert.equal(activaDespues, null);
+    assert.equal(obtenerUsuarioDeCacheAdmin(est.id), undefined);
+  });
+
+  it('CU-022: perfiles de respaldo se marcan explícitamente con esDemo=true y docentes reales de BD con esDemo=false', async () => {
+    const reales = await obtenerCatalogoDocentes();
+    assert.ok(reales.length >= 1);
+    assert.equal(reales[0].esDemo, false);
+
+    testDb.tables.perfiles_profesores = [];
+    const demos = await obtenerCatalogoDocentes();
+    assert.ok(demos.length >= 1);
+    assert.equal(demos.every((d) => d.esDemo === true), true);
+  });
+
+  it('CU-023: formatearDocumentoIdentidad y validarDocumentoIdentidad normalizan V-/E-/P- y validarFormularioAuthV5 valida confirmPassword y modoLogin', () => {
+    assert.equal(formatearDocumentoIdentidad('cedula_v', ' v- 12 345-678 '), 'V-12345678');
+    assert.equal(formatearDocumentoIdentidad('cedula_e', 'e-84.123.456'), 'E-84123456');
+    assert.equal(formatearDocumentoIdentidad('pasaporte', 'p-ab 123-456'), 'P-AB123456');
+    assert.equal(formatearDocumentoIdentidad('pasaporte', 'xy98765'), 'P-XY98765');
+
+    const vOk = validarDocumentoIdentidad('cedula_v', '26123456');
+    assert.equal(vOk.esValido, true);
+    assert.equal(vOk.documentoNormalizado, 'V-26123456');
+
+    const eCorto = validarDocumentoIdentidad('cedula_e', '1234');
+    assert.equal(eCorto.esValido, false);
+    assert.ok(eCorto.error);
+
+    const pOk = validarDocumentoIdentidad('pasaporte', 'ab123456');
+    assert.equal(pOk.esValido, true);
+    assert.equal(pOk.documentoNormalizado, 'P-AB123456');
+
+    const regMismatch = validarFormularioAuthV5({
+      modoAuth: 'registro',
+      rolRegistro: 'estudiante',
+      esMenorEdad: false,
+      nombreCompleto: 'Virginia Moreno',
+      cedula: 'V-20111222',
+      telefono: '+584121112233',
+      email: 'virginia.test@example.org',
+      password: 'Password2026!',
+      confirmPassword: 'PasswordDistinta1!',
+    });
+    assert.equal(regMismatch.esValido, false);
+    assert.equal(regMismatch.errores.confirmPassword, 'Las contraseñas no coinciden.');
+
+    const loginDocInvalido = validarFormularioAuthV5({
+      modoAuth: 'login',
+      rolRegistro: 'estudiante',
+      esMenorEdad: false,
+      nombreCompleto: '',
+      cedula: '',
+      telefono: '',
+      email: '',
+      password: 'Password2026!',
+      modoLogin: 'cedula_v',
+      documentoLogin: '123',
+    });
+    assert.equal(loginDocInvalido.esValido, false);
+    assert.ok(loginDocInvalido.errores.documentoLogin);
+    assert.equal(loginDocInvalido.errores.email, undefined);
+
+    const loginDocValido = validarFormularioAuthV5({
+      modoAuth: 'login',
+      rolRegistro: 'estudiante',
+      esMenorEdad: false,
+      nombreCompleto: '',
+      cedula: '',
+      telefono: '',
+      email: '',
+      password: 'Password2026!',
+      modoLogin: 'pasaporte',
+      documentoLogin: 'P-AB12345',
+    });
+    assert.equal(loginDocValido.esValido, true);
+  });
+
+  it('CI-015: iniciarSesionUnificado permite acceso con cédula V- y pasaporte P- y rechaza clave o documento inválido', async () => {
+    await registrarUsuarioUnificado({
+      nombreCompleto: 'Usuario Cédula V',
+      cedula: 'V-24555666',
+      telefono: '+584125556677',
+      email: 'cedula.v@example.org',
+      password: 'Password2026!',
+      rol: 'estudiante',
+      esMenor: false,
+    });
+    await signOut();
+
+    await registrarUsuarioUnificado({
+      nombreCompleto: 'Usuario Pasaporte P',
+      cedula: 'P-AB987654',
+      telefono: '+584149876543',
+      email: 'pasaporte.p@example.org',
+      password: 'Password2026!',
+      rol: 'docente',
+      areaDocente: 'Oboe Sinfónico',
+    });
+    await signOut();
+
+    const sesionCedula = await iniciarSesionUnificado('v-24555666', 'Password2026!', {
+      tipoIdentificador: 'documento',
+    });
+    assert.equal(sesionCedula.email, 'cedula.v@example.org');
+    await signOut();
+
+    const sesionPasaporte = await iniciarSesionUnificado('P-ab987654', 'Password2026!');
+    assert.equal(sesionPasaporte.email, 'pasaporte.p@example.org');
+    await signOut();
+
+    await assert.rejects(
+      () =>
+        iniciarSesionUnificado('V-24555666', 'ClaveIncorrecta999!', {
+          tipoIdentificador: 'documento',
+        }),
+      /Documento o contraseña incorrectos/
+    );
+
+    await assert.rejects(
+      () =>
+        iniciarSesionUnificado('V-99999999', 'Password2026!', {
+          tipoIdentificador: 'documento',
+        }),
+      /Documento o contraseña incorrectos/
+    );
+  });
+
+  it('CU-024: guardarMuroPublicoArtista respeta muroPublico=false (oculto en soloMuroPublico=true) y cátedra personalizada Arpa', async () => {
+    const docenteArpa = await registrarUsuarioUnificado({
+      nombreCompleto: 'Mtra. Sofía Arpa',
+      cedula: 'V-16777888',
+      telefono: '+584127778899',
+      email: 'sofia.arpa@example.org',
+      password: 'Password2026!',
+      rol: 'docente',
+      areaDocente: 'Arpa',
+    });
+    await aprobarUsuario(docenteArpa.id);
+
+    const { perfil: muroPrivado } = await guardarMuroPublicoArtista({
+      userId: docenteArpa.id,
+      nombrePublico: 'Mtra. Sofía Arpa',
+      bio: 'Intérprete y formadora de Arpa clásica y llanera con enfoque técnico integral.',
+      trayectoria: 'Solista de orquesta sinfónica y pedagoga de arpa académica.',
+      areaPrincipal: 'Arpa',
+      areasCertificadas: ['Arpa'],
+      muestrasMultimedia: [],
+      muroPublico: false,
+    });
+
+    assert.equal(muroPrivado.muroPublico, false);
+    assert.equal(muroPrivado.areaPrincipal, 'Arpa');
+
+    const catalogoPublico = await obtenerCatalogoDocentes({ soloMuroPublico: true });
+    assert.equal(
+      catalogoPublico.some((d) => d.profesor_id === docenteArpa.id),
+      false
+    );
+
+    const porArpa = await obtenerCatalogoDocentes({ area: 'arpa' });
+    assert.ok(porArpa.some((d) => d.profesor_id === docenteArpa.id && d.areaPrincipal === 'Arpa'));
+  });
+});
+
 

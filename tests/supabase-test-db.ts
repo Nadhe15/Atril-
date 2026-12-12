@@ -22,6 +22,7 @@ class SupabaseTestDatabase {
     conversaciones: [],
     mensajes: [],
     resenas_profesores: [],
+    seguidores_profesores: [],
     movimientos_escrow: [],
   };
   public realtimeListeners = new Map<string, Set<(payload: { new: Record<string, unknown> }) => void>>();
@@ -38,10 +39,15 @@ class SupabaseTestDatabase {
         {
           id: 'prof-verificado-01',
           user_id: '99999999-9999-9999-9999-999999999999',
+          nombre_publico: 'Mtro. José Gregorio Sanabria',
           bio: 'Solista principal y formador titular Fundaoboe.',
+          area_principal: 'Oboe Sinfónico',
+          areas_certificadas: ['Oboe Sinfónico', 'Lenguaje Musical'],
           instrumentos: ['Oboe Sinfónico', 'Lenguaje Musical'],
-          modalidades: ['presencial_caracas', 'online_en_vivo', 'hibrido'],
+          modalidades: ['online_en_vivo'],
+          nivel_docente: 'Maestro Titular • Solista Fundaoboe',
           verificado_fundaoboe: true,
+          muro_publico: true,
           usuarios: {
             id: '99999999-9999-9999-9999-999999999999',
             nombre_completo: 'Mtro. José Gregorio Sanabria',
@@ -53,7 +59,10 @@ class SupabaseTestDatabase {
         {
           id: 'prof-no-verificado-02',
           user_id: '11111111-2222-3333-4444-555555555555',
+          nombre_publico: 'Prof. No Verificado',
           bio: 'Docente en proceso de revisión.',
+          area_principal: 'Guitarra Clásica',
+          areas_certificadas: ['Guitarra Clásica'],
           instrumentos: ['Guitarra Clásica'],
           modalidades: ['online_en_vivo'],
           verificado_fundaoboe: false,
@@ -66,6 +75,7 @@ class SupabaseTestDatabase {
       conversaciones: [],
       mensajes: [],
       resenas_profesores: [],
+      seguidores_profesores: [],
       movimientos_escrow: [],
     };
   }
@@ -83,6 +93,7 @@ class QueryBuilder {
   private orderField: string | null = null;
   private orderAsc = true;
   private selectedColumns = '*';
+  private rangeBounds: [number, number] | null = null;
 
   constructor(table: string) {
     this.table = table;
@@ -124,6 +135,17 @@ class QueryBuilder {
     return this;
   }
 
+  in(col: string, vals: unknown[]) {
+    const allowed = new Set(vals);
+    this.filters.push((r) => allowed.has(r[col]));
+    return this;
+  }
+
+  range(from: number, to: number) {
+    this.rangeBounds = [from, to];
+    return this;
+  }
+
   or(expr: string) {
     const parts = expr.split(',').map((p) => p.trim());
     this.filters.push((r) =>
@@ -147,10 +169,17 @@ class QueryBuilder {
       return {
         id: row.id,
         user_id: row.user_id,
+        nombre_publico: row.nombre_publico,
         bio: row.bio,
+        trayectoria: row.trayectoria,
+        area_principal: row.area_principal,
+        areas_certificadas: row.areas_certificadas,
         instrumentos: row.instrumentos,
         modalidades: row.modalidades,
+        nivel_docente: row.nivel_docente,
+        muestras_multimedia: row.muestras_multimedia,
         verificado_fundaoboe: row.verificado_fundaoboe,
+        muro_publico: row.muro_publico,
         usuarios: u ? { id: u.id, nombre_completo: u.nombre_completo } : null,
       };
     }
@@ -273,6 +302,9 @@ class QueryBuilder {
         return asc ? va.localeCompare(vb) : vb.localeCompare(va);
       });
     }
+    if (this.rangeBounds) {
+      filtered = filtered.slice(this.rangeBounds[0], this.rangeBounds[1] + 1);
+    }
     return { data: filtered, error: null };
   }
 
@@ -344,14 +376,70 @@ export const supabase = {
       return { data: { session: { user: testDb.currentSessionUser } }, error: null };
     },
 
-    async signOut() {
+    async signOut(_opts?: { scope?: 'global' | 'local' | 'others' }) {
       testDb.currentSessionUser = null;
       return { error: null };
+    },
+
+    async updateUser({ password }: { password?: string }) {
+      if (!testDb.currentSessionUser) {
+        return { data: { user: null }, error: { message: 'Auth session missing' } };
+      }
+      if (password) {
+        if (testDb.currentSessionUser.password === password) {
+          return {
+            data: { user: null },
+            error: { message: 'New password should be different from the old password.' },
+          };
+        }
+        testDb.currentSessionUser.password = password;
+        testDb.authUsers.set(testDb.currentSessionUser.email, testDb.currentSessionUser);
+      }
+      return { data: { user: testDb.currentSessionUser }, error: null };
+    },
+
+    onAuthStateChange(_cb: (event: string, session: unknown) => void) {
+      return {
+        data: {
+          subscription: {
+            unsubscribe() {},
+          },
+        },
+      };
     },
   },
 
   from(table: string) {
     return new QueryBuilder(table);
+  },
+
+  async rpc(fnName: string, params?: Record<string, unknown>) {
+    if (fnName === 'resolver_correo_por_documento') {
+      const docNormalizado = String(params?.p_documento ?? '')
+        .replace(/\s+/g, '')
+        .toUpperCase();
+      if (!docNormalizado) {
+        return { data: null, error: null };
+      }
+      const usuario = testDb.tables.usuarios.find(
+        (u) =>
+          String(u.cedula_identidad ?? '')
+            .replace(/\s+/g, '')
+            .toUpperCase() === docNormalizado
+      );
+      return {
+        data: usuario ? String(usuario.email) : null,
+        error: null,
+      };
+    }
+
+    return {
+      data: null,
+      error: {
+        code: '42883',
+        message: `Could not find the function public.${fnName} in the schema cache`,
+      },
+    };
   },
 
   channel(name: string) {

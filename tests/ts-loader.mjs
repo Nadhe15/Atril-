@@ -3,6 +3,11 @@ import { register } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 
+// Activa el modo de pruebas aislado de forma multiplataforma (Linux/macOS/Windows)
+if (!process.env.ATRIL_TEST_MODE) {
+  process.env.ATRIL_TEST_MODE = '1';
+}
+
 const HOOK_CODE = `
 import fs from 'node:fs';
 import path from 'node:path';

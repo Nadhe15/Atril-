@@ -207,12 +207,50 @@ describe('4. OBSERVABILIDAD MÍNIMA, LOPNNA Y DOD OPERATIVA — ATRIL v5.0 (Lab 
     const downV5 = path.join(rootDir, 'supabase/migrations/20261118_v5_mvp_verification_chat.down.sql');
     const upStride = path.join(rootDir, 'supabase/migrations/20261122_v5_stride_rls_hardening.sql');
     const downStride = path.join(rootDir, 'supabase/migrations/20261122_v5_stride_rls_hardening.down.sql');
+    const upRlsFix = path.join(rootDir, 'supabase/migrations/20261123_v5_fix_rls_and_profesores.sql');
+    const downRlsFix = path.join(rootDir, 'supabase/migrations/20261123_v5_fix_rls_and_profesores.down.sql');
+    const upReviews = path.join(rootDir, 'supabase/migrations/20261204_v5_resenas_valoraciones.sql');
+    const downReviews = path.join(rootDir, 'supabase/migrations/20261204_v5_resenas_valoraciones.down.sql');
+    const upSecAudit = path.join(rootDir, 'supabase/migrations/20261205_v5_security_rls_and_indexes.sql');
+    const downSecAudit = path.join(rootDir, 'supabase/migrations/20261205_v5_security_rls_and_indexes.down.sql');
+    const upArtistWall = path.join(rootDir, 'supabase/migrations/20261206_v5_muro_publico_artista.sql');
+    const downArtistWall = path.join(rootDir, 'supabase/migrations/20261206_v5_muro_publico_artista.down.sql');
+    const upFollows = path.join(rootDir, 'supabase/migrations/20261207_v5_seguidores_profesores.sql');
+    const downFollows = path.join(rootDir, 'supabase/migrations/20261207_v5_seguidores_profesores.down.sql');
+    const upDocAndWall = path.join(rootDir, 'supabase/migrations/20261208_v5_virginia_auth_doc_and_wall.sql');
+    const downDocAndWall = path.join(rootDir, 'supabase/migrations/20261208_v5_virginia_auth_doc_and_wall.down.sql');
     const prTemplate = path.join(rootDir, '.github/PULL_REQUEST_TEMPLATE.md');
     const runbook = path.join(rootDir, 'RUNBOOK.md');
 
-    for (const file of [upV5, downV5, upStride, downStride, prTemplate, runbook]) {
+    for (const file of [
+      upV5,
+      downV5,
+      upStride,
+      downStride,
+      upRlsFix,
+      downRlsFix,
+      upReviews,
+      downReviews,
+      upSecAudit,
+      downSecAudit,
+      upArtistWall,
+      downArtistWall,
+      upFollows,
+      downFollows,
+      upDocAndWall,
+      downDocAndWall,
+      prTemplate,
+      runbook,
+    ]) {
       assert.equal(fs.existsSync(file), true, `Debe existir el artefacto DoD: ${file}`);
     }
+
+    const sqlDocWallUp = fs.readFileSync(upDocAndWall, 'utf8');
+    const sqlDocWallDown = fs.readFileSync(downDocAndWall, 'utf8');
+    assert.match(sqlDocWallUp, /ADD COLUMN IF NOT EXISTS muro_publico/i);
+    assert.match(sqlDocWallUp, /CREATE OR REPLACE FUNCTION public\.resolver_correo_por_documento/i);
+    assert.match(sqlDocWallDown, /DROP FUNCTION IF EXISTS public\.resolver_correo_por_documento/i);
+    assert.match(sqlDocWallDown, /DROP COLUMN IF EXISTS muro_publico/i);
 
     const sqlUp = fs.readFileSync(upV5, 'utf8');
     const sqlDown = fs.readFileSync(downV5, 'utf8');
