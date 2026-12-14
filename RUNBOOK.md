@@ -61,11 +61,12 @@ grep '"level":"error"' logs/atril-staging.ndjson | tail -n 20
    ```
 3. **Revertir una migración de base de datos (orden inverso, sin cambios manuales):**
    ```bash
+   psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261209_v5_us08_cursos_horarios.down.sql
    psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261208_v5_virginia_auth_doc_and_wall.down.sql
    psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261207_v5_seguidores_profesores.down.sql
    psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261206_v5_muro_publico_artista.down.sql
    psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261205_v5_security_rls_and_indexes.down.sql
-   psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261204_v5_reviews_and_teacher_profile.down.sql
+   psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261204_v5_resenas_valoraciones.down.sql
    psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261123_v5_fix_rls_and_profesores.down.sql
    psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261122_v5_stride_rls_hardening.down.sql
    # Si requiere revertir todo v5:

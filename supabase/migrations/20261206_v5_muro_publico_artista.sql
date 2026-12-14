@@ -43,6 +43,7 @@ END $$;
 
 -- 3. Trigger de protección: un docente puede actualizar su muro artístico pero
 --    NO puede auto-aprobarse `verificado_fundaoboe` si no es administrador.
+--    Reemplaza `trg_proteger_verificado_profesor` (20261205) para evitar colisión en INSERT.
 CREATE OR REPLACE FUNCTION public.proteger_campos_sensibles_profesor()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -56,7 +57,7 @@ BEGIN
         SELECT 1
         FROM public.usuarios u
         WHERE u.id = auth.uid()
-          AND u.rol = 'docente'
+          AND LOWER(TRIM(u.rol::TEXT)) IN ('docente', 'profesor_docente', 'profesor')
           AND u.estado_verificacion = 'verificado'
       );
     ELSIF TG_OP = 'UPDATE' THEN
@@ -68,13 +69,15 @@ BEGIN
 END;
 $$;
 
+DROP TRIGGER IF EXISTS trg_proteger_verificado_profesor ON public.perfiles_profesores;
 DROP TRIGGER IF EXISTS trg_proteger_campos_sensibles_profesor ON public.perfiles_profesores;
 CREATE TRIGGER trg_proteger_campos_sensibles_profesor
   BEFORE INSERT OR UPDATE ON public.perfiles_profesores
   FOR EACH ROW
   EXECUTE FUNCTION public.proteger_campos_sensibles_profesor();
 
--- 4. Política RLS para que el docente verificado gestione su propio muro
+-- 4. Política RLS para que solo el docente verificado (o admin) cree su propio muro
+DROP POLICY IF EXISTS "perfiles_profesores_insert_own_or_admin" ON public.perfiles_profesores;
 DROP POLICY IF EXISTS "profesores_insert_propio_verificado" ON public.perfiles_profesores;
 CREATE POLICY "profesores_insert_propio_verificado"
   ON public.perfiles_profesores
@@ -88,13 +91,15 @@ CREATE POLICY "profesores_insert_propio_verificado"
         SELECT 1
         FROM public.usuarios u
         WHERE u.id = auth.uid()
-          AND u.rol = 'docente'
+          AND LOWER(TRIM(u.rol::TEXT)) IN ('docente', 'profesor_docente', 'profesor')
           AND u.estado_verificacion = 'verificado'
       )
     )
   );
 
 -- 5. Actualizar vista pública `docentes_publicos_v5` con trayectoria y muestras
+--    DROP VIEW previo obligatorio en PostgreSQL al insertar columnas intermedias (evita 42P16)
+DROP VIEW IF EXISTS public.docentes_publicos_v5;
 CREATE OR REPLACE VIEW public.docentes_publicos_v5 AS
 SELECT
   p.id,
@@ -114,5 +119,7 @@ FROM public.perfiles_profesores p
 WHERE p.verificado_fundaoboe = TRUE;
 
 GRANT SELECT ON public.docentes_publicos_v5 TO anon, authenticated;
+
+NOTIFY pgrst, 'reload schema';
 
 COMMIT;

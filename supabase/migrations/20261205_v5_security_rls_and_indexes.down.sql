@@ -5,6 +5,81 @@
 
 BEGIN;
 
+-- Restaurar políticas previas antes de eliminar las funciones dependientes (evita error 2BP01)
+DROP POLICY IF EXISTS "conversaciones_insert_participantes" ON public.conversaciones;
+DROP POLICY IF EXISTS "conversaciones_insert_participante" ON public.conversaciones;
+CREATE POLICY "conversaciones_insert_participantes"
+  ON public.conversaciones
+  FOR INSERT
+  WITH CHECK (auth.uid() = alumno_id OR auth.uid() = profesor_id);
+
+DROP POLICY IF EXISTS "mensajes_insert_participantes" ON public.mensajes;
+CREATE POLICY "mensajes_insert_participantes"
+  ON public.mensajes
+  FOR INSERT
+  WITH CHECK (
+    auth.uid() = remitente_id
+    AND EXISTS (
+      SELECT 1 FROM public.conversaciones c
+      WHERE c.id = mensajes.conversacion_id
+        AND (c.alumno_id = auth.uid() OR c.profesor_id = auth.uid())
+    )
+  );
+
+DROP POLICY IF EXISTS "mensajes_update_participantes" ON public.mensajes;
+CREATE POLICY "mensajes_update_participantes"
+  ON public.mensajes
+  FOR UPDATE
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.conversaciones c
+      WHERE c.id = mensajes.conversacion_id
+        AND (c.alumno_id = auth.uid() OR c.profesor_id = auth.uid())
+    )
+  );
+
+DROP POLICY IF EXISTS "resenas_insert_estudiante_verificado" ON public.resenas_profesores;
+CREATE POLICY "resenas_insert_estudiante_verificado"
+  ON public.resenas_profesores
+  FOR INSERT
+  WITH CHECK (
+    auth.uid() = alumno_id
+    AND alumno_id <> profesor_id
+    AND (public.es_estudiante_verificado_atril() OR public.es_admin_atril())
+  );
+
+DROP POLICY IF EXISTS "resenas_update_own_or_admin" ON public.resenas_profesores;
+CREATE POLICY "resenas_update_own_or_admin"
+  ON public.resenas_profesores
+  FOR UPDATE
+  USING (auth.uid() = alumno_id OR public.es_admin_atril())
+  WITH CHECK (
+    (auth.uid() = alumno_id AND alumno_id <> profesor_id)
+    OR public.es_admin_atril()
+  );
+
+DO $$
+DECLARE
+  v_tabla TEXT;
+BEGIN
+  FOREACH v_tabla IN ARRAY ARRAY[
+    'movimientos_escrow',
+    'sesiones_clase',
+    'sesiones_clases',
+    'health_check_fase0',
+    'subperfiles_alumnos'
+  ]
+  LOOP
+    IF EXISTS (
+      SELECT 1 FROM information_schema.tables
+      WHERE table_schema = 'public' AND table_name = v_tabla
+    ) THEN
+      EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I;', v_tabla || '_deny_all_clients', v_tabla);
+    END IF;
+  END LOOP;
+END
+$$;
+
 DROP INDEX IF EXISTS public.idx_mensajes_conversacion_created;
 DROP INDEX IF EXISTS public.idx_conversaciones_profesor_updated;
 DROP INDEX IF EXISTS public.idx_conversaciones_alumno_updated;

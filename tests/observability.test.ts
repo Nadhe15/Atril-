@@ -219,6 +219,8 @@ describe('4. OBSERVABILIDAD MÍNIMA, LOPNNA Y DOD OPERATIVA — ATRIL v5.0 (Lab 
     const downFollows = path.join(rootDir, 'supabase/migrations/20261207_v5_seguidores_profesores.down.sql');
     const upDocAndWall = path.join(rootDir, 'supabase/migrations/20261208_v5_virginia_auth_doc_and_wall.sql');
     const downDocAndWall = path.join(rootDir, 'supabase/migrations/20261208_v5_virginia_auth_doc_and_wall.down.sql');
+    const upUs08Cursos = path.join(rootDir, 'supabase/migrations/20261209_v5_us08_cursos_horarios.sql');
+    const downUs08Cursos = path.join(rootDir, 'supabase/migrations/20261209_v5_us08_cursos_horarios.down.sql');
     const prTemplate = path.join(rootDir, '.github/PULL_REQUEST_TEMPLATE.md');
     const runbook = path.join(rootDir, 'RUNBOOK.md');
 
@@ -239,11 +241,29 @@ describe('4. OBSERVABILIDAD MÍNIMA, LOPNNA Y DOD OPERATIVA — ATRIL v5.0 (Lab 
       downFollows,
       upDocAndWall,
       downDocAndWall,
+      upUs08Cursos,
+      downUs08Cursos,
       prTemplate,
       runbook,
     ]) {
       assert.equal(fs.existsSync(file), true, `Debe existir el artefacto DoD: ${file}`);
     }
+
+    const sqlSecAuditUp = fs.readFileSync(upSecAudit, 'utf8');
+    const sqlArtistWallUp = fs.readFileSync(upArtistWall, 'utf8');
+    const sqlUs08Up = fs.readFileSync(upUs08Cursos, 'utf8');
+    const sqlUs08Down = fs.readFileSync(downUs08Cursos, 'utf8');
+    assert.match(sqlSecAuditUp, /DROP POLICY IF EXISTS "conversaciones_insert_participantes"/i);
+    assert.match(sqlSecAuditUp, /format_type\(a\.atttypid,\s*a\.atttypmod\)/i);
+    assert.match(sqlArtistWallUp, /DROP VIEW IF EXISTS public\.docentes_publicos_v5/i);
+    assert.match(sqlArtistWallUp, /DROP TRIGGER IF EXISTS trg_proteger_verificado_profesor/i);
+    assert.match(sqlUs08Up, /CREATE TABLE IF NOT EXISTS public\.cursos/i);
+    assert.match(sqlUs08Up, /CREATE TABLE IF NOT EXISTS public\.horarios_disponibles/i);
+    assert.match(sqlUs08Up, /REFERENCES public\.usuarios\(id\) ON DELETE CASCADE/i);
+    assert.match(sqlUs08Up, /GRANT SELECT, INSERT, UPDATE, DELETE ON public\.cursos, public\.horarios_disponibles TO authenticated/i);
+    assert.match(sqlUs08Up, /p\.nombre_publico/i);
+    assert.match(sqlUs08Down, /DROP TABLE IF EXISTS public\.horarios_disponibles/i);
+    assert.match(sqlUs08Down, /DROP TABLE IF EXISTS public\.cursos/i);
 
     const sqlDocWallUp = fs.readFileSync(upDocAndWall, 'utf8');
     const sqlDocWallDown = fs.readFileSync(downDocAndWall, 'utf8');

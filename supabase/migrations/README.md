@@ -14,6 +14,7 @@
 | `20261206` | `20261206_v5_muro_publico_artista.sql` | `20261206_v5_muro_publico_artista.down.sql` | Muro Público del Artista: añade `trayectoria` y `muestras_multimedia` (JSONB, máximo 6 enlaces), trigger de protección sobre `verificado_fundaoboe`, RLS propia del docente verificado y actualización de `docentes_publicos_v5`. |
 | `20261207` | `20261207_v5_seguidores_profesores.sql` | `20261207_v5_seguidores_profesores.down.sql` | Crea `public.seguidores_profesores` (`UNIQUE(alumno_id, profesor_id)`), índices y RLS estricta para la sección Explorar / Siguiendo del Muro de Artistas. |
 | `20261208` | `20261208_v5_virginia_auth_doc_and_wall.sql` | `20261208_v5_virginia_auth_doc_and_wall.down.sql` | Agrega `muro_publico` en `public.perfiles_profesores`, actualiza `public.docentes_publicos_v5`, crea índice en `upper(cedula_identidad)` y función `resolver_correo_por_documento(TEXT)` para login por documento. |
+| `20261209` | `20261209_v5_us08_cursos_horarios.sql` | `20261209_v5_us08_cursos_horarios.down.sql` | US-08: crea `public.cursos` y `public.horarios_disponibles` con FK a `public.usuarios(id)`, helper `es_docente_activo_atril()`, trigger `curso_guard()` (SEG-03 con `nombre_publico`), índices ROB-03, RLS y permisos completos. |
 
 ## Ejecución Reproducible y Rollback
 
@@ -26,7 +27,8 @@ psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261205_v5_se
 psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261206_v5_muro_publico_artista.sql
 psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261207_v5_seguidores_profesores.sql
 psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261208_v5_virginia_auth_doc_and_wall.sql
+psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261209_v5_us08_cursos_horarios.sql
 
 # Revertir última migración (Rollback controlado)
-psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261208_v5_virginia_auth_doc_and_wall.down.sql
+psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261209_v5_us08_cursos_horarios.down.sql
 ```

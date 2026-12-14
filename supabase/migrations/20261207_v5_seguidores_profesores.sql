@@ -44,18 +44,8 @@ CREATE POLICY "seguidores_insert_alumno_verificado"
   TO authenticated
   WITH CHECK (
     auth.uid() = alumno_id
-    AND EXISTS (
-      SELECT 1
-      FROM public.usuarios u
-      WHERE u.id = auth.uid()
-        AND u.estado_verificacion = 'verificado'
-    )
-    AND EXISTS (
-      SELECT 1
-      FROM public.perfiles_profesores p
-      WHERE p.user_id = profesor_id
-        AND p.verificado_fundaoboe = TRUE
-    )
+    AND public.es_usuario_verificado_atril()
+    AND public.es_docente_verificado_atril(profesor_id)
   );
 
 DROP POLICY IF EXISTS "seguidores_delete_propio" ON public.seguidores_profesores;
@@ -67,5 +57,7 @@ CREATE POLICY "seguidores_delete_propio"
     auth.uid() = alumno_id
     OR public.es_admin_atril()
   );
+
+NOTIFY pgrst, 'reload schema';
 
 COMMIT;

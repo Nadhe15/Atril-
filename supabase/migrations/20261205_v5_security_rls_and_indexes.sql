@@ -171,6 +171,7 @@ AS $$
 DECLARE
   v_rol_meta TEXT;
   v_rol_seguro TEXT;
+  v_rol_type TEXT;
   v_es_menor BOOLEAN;
   v_tipo_est TEXT;
 BEGIN
@@ -192,26 +193,45 @@ BEGIN
     ELSE NULL
   END;
 
-  INSERT INTO public.usuarios (
-    id,
-    email,
-    nombre_completo,
-    rol,
-    estado_verificacion,
-    tipo_estudiante,
-    cedula_identidad,
-    telefono,
-    es_menor,
-    nombre_representante,
-    cedula_representante,
-    area_docente
+  -- Resolver tipo real de public.usuarios.rol (soporta ENUM rol_usuario/rol_atril o TEXT)
+  SELECT format_type(a.atttypid, a.atttypmod)
+    INTO v_rol_type
+  FROM pg_attribute a
+  JOIN pg_class c ON c.oid = a.attrelid
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE n.nspname = 'public'
+    AND c.relname = 'usuarios'
+    AND a.attname = 'rol'
+    AND NOT a.attisdropped;
+
+  IF v_rol_type IS NULL THEN
+    v_rol_type := 'text';
+  END IF;
+
+  EXECUTE format(
+    'INSERT INTO public.usuarios (
+       id,
+       email,
+       nombre_completo,
+       rol,
+       estado_verificacion,
+       tipo_estudiante,
+       cedula_identidad,
+       telefono,
+       es_menor,
+       nombre_representante,
+       cedula_representante,
+       area_docente
+     )
+     VALUES ($1, $2, $3, ($4)::%s, ''pendiente'', $5, $6, $7, $8, $9, $10, $11)
+     ON CONFLICT (id) DO NOTHING',
+    v_rol_type
   )
-  VALUES (
+  USING
     NEW.id,
-    LOWER(TRIM(NEW.email)),
+    LOWER(TRIM(COALESCE(NEW.email, ''))),
     COALESCE(NULLIF(TRIM(NEW.raw_user_meta_data->>'nombre_completo'), ''), 'Usuario ATRIL'),
     v_rol_seguro,
-    'pendiente',
     v_tipo_est,
     NULLIF(TRIM(NEW.raw_user_meta_data->>'cedula_identidad'), ''),
     NULLIF(TRIM(NEW.raw_user_meta_data->>'telefono'), ''),
@@ -221,9 +241,7 @@ BEGIN
     CASE WHEN v_rol_seguro = 'docente'
       THEN COALESCE(NULLIF(TRIM(NEW.raw_user_meta_data->>'area_docente'), ''), 'Oboe Sinfónico')
       ELSE NULL
-    END
-  )
-  ON CONFLICT (id) DO NOTHING;
+    END;
 
   RETURN NEW;
 END;
@@ -307,7 +325,7 @@ BEGIN
       'Docente Certificado • Aval Fundaoboe'
     )
     ON CONFLICT (user_id) DO UPDATE
-      SET nombre_publico = EXCLUDED.nombre_publico,
+      SET nombre_publico = COALESCE(NULLIF(TRIM(public.perfiles_profesores.nombre_publico), ''), EXCLUDED.nombre_publico),
           verificado_fundaoboe = (NEW.estado_verificacion = 'verificado'),
           area_principal = COALESCE(NULLIF(TRIM(NEW.area_docente), ''), public.perfiles_profesores.area_principal),
           modalidades = ARRAY['online_en_vivo']::TEXT[];
@@ -335,26 +353,52 @@ WHERE p.verificado_fundaoboe = TRUE;
 GRANT SELECT ON public.docentes_publicos_v5 TO anon, authenticated;
 
 -- ----------------------------------------------------------------------------
--- 5. CERRAR TABLA LEGADA movimientos_escrow (SEG-02)
+-- 5. CERRAR TABLAS LEGADAS SIN USO EN v5 (SEG-02)
+--    Elimina TODAS las políticas previas (ej. "Demo movimientos_escrow",
+--    "Demo sesiones_clase", Fase 0) antes de aplicar denegación total a clientes.
 -- ----------------------------------------------------------------------------
 DO $$
+DECLARE
+  v_tabla TEXT;
+  v_pol RECORD;
 BEGIN
-  IF EXISTS (
-    SELECT 1 FROM information_schema.tables
-    WHERE table_schema = 'public' AND table_name = 'movimientos_escrow'
-  ) THEN
-    EXECUTE 'ALTER TABLE public.movimientos_escrow ENABLE ROW LEVEL SECURITY';
-    EXECUTE 'DROP POLICY IF EXISTS "movimientos_escrow_deny_all_clients" ON public.movimientos_escrow';
-    EXECUTE 'CREATE POLICY "movimientos_escrow_deny_all_clients" ON public.movimientos_escrow FOR ALL USING (FALSE) WITH CHECK (FALSE)';
-  END IF;
+  FOREACH v_tabla IN ARRAY ARRAY[
+    'movimientos_escrow',
+    'sesiones_clase',
+    'sesiones_clases',
+    'health_check_fase0',
+    'subperfiles_alumnos'
+  ]
+  LOOP
+    IF EXISTS (
+      SELECT 1 FROM information_schema.tables
+      WHERE table_schema = 'public' AND table_name = v_tabla
+    ) THEN
+      EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY;', v_tabla);
+      FOR v_pol IN
+        SELECT policyname
+        FROM pg_policies
+        WHERE schemaname = 'public'
+          AND tablename = v_tabla
+      LOOP
+        EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I;', v_pol.policyname, v_tabla);
+      END LOOP;
+      EXECUTE format(
+        'CREATE POLICY %I ON public.%I FOR ALL USING (FALSE) WITH CHECK (FALSE);',
+        v_tabla || '_deny_all_clients',
+        v_tabla
+      );
+    END IF;
+  END LOOP;
 END
 $$;
 
 -- ----------------------------------------------------------------------------
 -- 6. ENDURECER RLS DE conversaciones, mensajes Y resenas_profesores (SEG-05)
 -- ----------------------------------------------------------------------------
+DROP POLICY IF EXISTS "conversaciones_insert_participantes" ON public.conversaciones;
 DROP POLICY IF EXISTS "conversaciones_insert_participante" ON public.conversaciones;
-CREATE POLICY "conversaciones_insert_participante"
+CREATE POLICY "conversaciones_insert_participantes"
   ON public.conversaciones
   FOR INSERT
   WITH CHECK (
@@ -482,6 +526,7 @@ CREATE POLICY "resenas_update_own_or_admin"
 CREATE INDEX IF NOT EXISTS idx_usuarios_estado_created
   ON public.usuarios(estado_verificacion, created_at DESC);
 
+DROP INDEX IF EXISTS public.idx_perfiles_profesores_verificado;
 CREATE INDEX IF NOT EXISTS idx_perfiles_profesores_verificado
   ON public.perfiles_profesores(verificado_fundaoboe)
   WHERE verificado_fundaoboe = TRUE;

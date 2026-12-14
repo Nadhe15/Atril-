@@ -12,4 +12,6 @@ DROP INDEX IF EXISTS public.idx_seguidores_profesor_id;
 DROP INDEX IF EXISTS public.idx_seguidores_alumno_id;
 DROP TABLE IF EXISTS public.seguidores_profesores;
 
+NOTIFY pgrst, 'reload schema';
+
 COMMIT;
