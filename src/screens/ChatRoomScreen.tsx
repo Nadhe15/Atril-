@@ -22,6 +22,8 @@ import {
 import THEME, { LAYOUT, RADII, SHADOWS } from '../constants/theme';
 import { PerfilUsuarioAtril } from '../services/authService';
 import {
+  bloquearUsuarioEnChat,
+  denunciarConversacion,
   enviarMensaje,
   obtenerMensajes,
   suscribirMensajesConversacion,
@@ -75,6 +77,10 @@ export default function ChatRoomScreen({
   const [enviandoResena, setEnviandoResena] = useState<boolean>(false);
   const [errorResena, setErrorResena] = useState<string | null>(null);
   const [exitoResena, setExitoResena] = useState<string | null>(null);
+  const [mostrarConfirmDenuncia, setMostrarConfirmDenuncia] = useState<boolean>(false);
+  const [mostrarConfirmBloqueo, setMostrarConfirmBloqueo] = useState<boolean>(false);
+  const [procesandoSeguridad, setProcesandoSeguridad] = useState<boolean>(false);
+  const [usuarioBloqueado, setUsuarioBloqueado] = useState<boolean>(false);
 
   const flatListRef = useRef<FlatList<MensajeRow> | null>(null);
 
@@ -84,6 +90,7 @@ export default function ChatRoomScreen({
   const nombreContraparte = esDocente
     ? conversacion.nombre_alumno || 'Estudiante verificado'
     : conversacion.nombre_profesor || 'Profesor verificado';
+  const contraparteId = esDocente ? conversacion.alumno_id : conversacion.profesor_id;
 
   useEffect(() => {
     let montado = true;
@@ -206,6 +213,44 @@ export default function ChatRoomScreen({
     }
   };
 
+  const handleDenunciarChat = async () => {
+    if (procesandoSeguridad) return;
+    setProcesandoSeguridad(true);
+    setErrorChat(null);
+    try {
+      await denunciarConversacion({
+        conversacionId: conversacion.id,
+        denuncianteId: usuarioActual.id,
+        reportadoId: contraparteId,
+        motivo: 'Conducta inapropiada o solicitud de revisión de seguridad',
+      });
+      setMostrarConfirmDenuncia(false);
+      setExitoResena('Denuncia registrada. El equipo de acreditación de Fundaoboe la revisará.');
+    } catch (err) {
+      setMostrarConfirmDenuncia(false);
+      setErrorChat(err instanceof Error ? err.message : 'No se pudo registrar la denuncia.');
+    } finally {
+      setProcesandoSeguridad(false);
+    }
+  };
+
+  const handleBloquearUsuario = async () => {
+    if (procesandoSeguridad) return;
+    setProcesandoSeguridad(true);
+    setErrorChat(null);
+    try {
+      await bloquearUsuarioEnChat(usuarioActual.id, contraparteId);
+      setMostrarConfirmBloqueo(false);
+      setUsuarioBloqueado(true);
+      setExitoResena('Has bloqueado esta conversación. No recibirás más mensajes de este usuario.');
+    } catch (err) {
+      setMostrarConfirmBloqueo(false);
+      setErrorChat(err instanceof Error ? err.message : 'No se pudo bloquear al usuario.');
+    } finally {
+      setProcesandoSeguridad(false);
+    }
+  };
+
   return (
     <KeyboardAvoidingView
       style={styles.container}
@@ -243,6 +288,19 @@ export default function ChatRoomScreen({
             }}
           />
         )}
+        <AppButton
+          label="Denunciar"
+          variant="ghost"
+          compact
+          onPress={() => setMostrarConfirmDenuncia(true)}
+        />
+        <AppButton
+          label={usuarioBloqueado ? 'Bloqueado' : 'Bloquear'}
+          variant="ghost"
+          compact
+          disabled={usuarioBloqueado}
+          onPress={() => setMostrarConfirmBloqueo(true)}
+        />
       </View>
 
       {exitoResena ? (
@@ -309,8 +367,11 @@ export default function ChatRoomScreen({
             setTextoInput(t);
             if (errorChat) setErrorChat(null);
           }}
-          placeholder="Escribe un mensaje..."
+          placeholder={
+            usuarioBloqueado ? 'Conversación bloqueada' : 'Escribe un mensaje...'
+          }
           placeholderTextColor={THEME.textSubtle}
+          editable={!usuarioBloqueado}
           maxLength={MAX_CHAT_MESSAGE_LENGTH}
           returnKeyType="send"
           onSubmitEditing={handleEnviar}
@@ -323,7 +384,7 @@ export default function ChatRoomScreen({
           compact
           loading={enviando}
           loadingLabel="..."
-          disabled={!textoInput.trim() || enviando}
+          disabled={usuarioBloqueado || !textoInput.trim() || enviando}
           onPress={handleEnviar}
         />
       </View>
@@ -357,6 +418,48 @@ export default function ChatRoomScreen({
               onSubmit={handlePublicarResena}
               onCancel={() => setMostrarModalResena(false)}
             />
+          </View>
+        </View>
+      </Modal>
+
+      {/* Modal confirmar denuncia */}
+      <Modal
+        visible={mostrarConfirmDenuncia}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setMostrarConfirmDenuncia(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalBox, { backgroundColor: THEME.surface, borderRadius: RADII.lg, padding: 20 }]}>
+            <Text style={styles.emptyTitle}>Denunciar conversación</Text>
+            <Text style={[styles.stateText, { textAlign: 'left', marginTop: 6, marginBottom: 14 }]}>
+              El equipo administrativo de Fundaoboe podrá revisar los mensajes de esta sala para atender tu reporte.
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 10, justifyContent: 'flex-end' }}>
+              <AppButton label="Cancelar" variant="ghost" compact onPress={() => setMostrarConfirmDenuncia(false)} />
+              <AppButton label="Enviar denuncia" variant="destructive" compact loading={procesandoSeguridad} onPress={handleDenunciarChat} />
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Modal confirmar bloqueo */}
+      <Modal
+        visible={mostrarConfirmBloqueo}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setMostrarConfirmBloqueo(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalBox, { backgroundColor: THEME.surface, borderRadius: RADII.lg, padding: 20 }]}>
+            <Text style={styles.emptyTitle}>Bloquear usuario</Text>
+            <Text style={[styles.stateText, { textAlign: 'left', marginTop: 6, marginBottom: 14 }]}>
+              Ni tú ni {nombreContraparte} podrán enviarse nuevos mensajes en esta conversación.
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 10, justifyContent: 'flex-end' }}>
+              <AppButton label="Cancelar" variant="ghost" compact onPress={() => setMostrarConfirmBloqueo(false)} />
+              <AppButton label="Bloquear" variant="destructive" compact loading={procesandoSeguridad} onPress={handleBloquearUsuario} />
+            </View>
           </View>
         </View>
       </Modal>

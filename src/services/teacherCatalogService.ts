@@ -405,6 +405,21 @@ async function consultarPerfilesProfesoresConRespaldo(options: {
   let lastData: unknown = null;
   let lastError: { message?: string } | null = null;
 
+  if (!options.userId) {
+    const offset = options.offset ?? 0;
+    const limit = options.limit ?? 50;
+    const vistaRes = await supabase
+      .from('docentes_publicos_v5')
+      .select(
+        'id, user_id, nombre_publico, bio, trayectoria, area_principal, areas_certificadas, instrumentos, modalidades, nivel_docente, muestras_multimedia, verificado_fundaoboe, muro_publico'
+      )
+      .range(offset, offset + limit - 1);
+
+    if (!vistaRes.error && Array.isArray(vistaRes.data)) {
+      return { data: vistaRes.data, error: null };
+    }
+  }
+
   for (const sel of selectors) {
     if (options.userId) {
       const res = await supabase
@@ -421,6 +436,7 @@ async function consultarPerfilesProfesoresConRespaldo(options: {
         .from('perfiles_profesores')
         .select(sel)
         .eq('verificado_fundaoboe', true)
+        .eq('muro_publico', true)
         .range(offset, offset + limit - 1);
       lastData = res.data;
       lastError = res.error;
@@ -446,39 +462,27 @@ export async function obtenerCatalogoDocentes(
   const limit = Math.min(100, Math.max(1, filtros?.limit ?? 50));
   const offset = Math.max(0, filtros?.offset ?? 0);
 
-  try {
-    const { data, error } = await consultarPerfilesProfesoresConRespaldo({
-      offset,
-      limit,
-    });
+  const { data, error } = await consultarPerfilesProfesoresConRespaldo({
+    offset,
+    limit,
+  });
 
-    if (!error && Array.isArray(data) && data.length > 0) {
-      const mapeados = (data as unknown as PerfilProfesorJoinRow[]).map(
-        mapearFilaADocenteCatalogo
-      );
-      const filtrados = aplicarFiltrosLocales(mapeados, filtros);
-      logger.info({
-        flow: 'teacher_directory',
-        action: 'obtener_catalogo_docentes',
-        correlationId,
-        status: 'ok',
-        durationMs: Date.now() - startedAt,
-        metadata: {
-          source: 'supabase',
-          totalResult: filtrados.length,
-          hasAreaFilter: Boolean(filtros?.area || filtros?.instrumento),
-        },
-      });
-      return filtrados;
-    }
-  } catch {
-    // Fallback solo para modo offline / sin proyecto remoto configurado
+  if (error) {
+    logger.error({
+      flow: 'teacher_directory',
+      action: 'obtener_catalogo_docentes',
+      correlationId,
+      status: 'error',
+      durationMs: Date.now() - startedAt,
+      error,
+      errorCode: 'TEACHER_DIRECTORY_QUERY_FAILED',
+    });
+    throw new Error('No se pudo cargar el directorio de docentes. Verifica tu conexión.');
   }
 
-  const filtradosFallback = aplicarFiltrosLocales(
-    DOCENTES_INSTITUCIONALES_FALLBACK,
-    filtros
-  ).slice(offset, offset + limit);
+  const filas = Array.isArray(data) ? (data as unknown as PerfilProfesorJoinRow[]) : [];
+  const mapeados = filas.map(mapearFilaADocenteCatalogo);
+  const filtrados = aplicarFiltrosLocales(mapeados, filtros);
 
   logger.info({
     flow: 'teacher_directory',
@@ -487,11 +491,12 @@ export async function obtenerCatalogoDocentes(
     status: 'ok',
     durationMs: Date.now() - startedAt,
     metadata: {
-      source: 'institutional_fallback',
-      totalResult: filtradosFallback.length,
+      source: 'supabase',
+      totalResult: filtrados.length,
+      hasAreaFilter: Boolean(filtros?.area || filtros?.instrumento),
     },
   });
-  return filtradosFallback;
+  return filtrados;
 }
 
 /**
@@ -534,7 +539,11 @@ export async function obtenerPerfilDocentePropio(
     userId: userId.trim(),
   });
 
-  if (error || !data) {
+  if (error) {
+    throw new Error('No se pudo cargar tu perfil docente desde Supabase. Intenta nuevamente.');
+  }
+
+  if (!data) {
     return null;
   }
 
@@ -592,29 +601,24 @@ export async function guardarMuroPublicoArtista(
 
   const bioLimpia = input.bio.trim();
   const trayectoriaLimpia = (input.trayectoria || '').trim();
-  const nombrePublicoLimpio = (input.nombrePublico || '').trim() || 'Maestro Verificado Fundaoboe';
-  const nivelLimpio =
-    (input.nivelDocente || '').trim() || 'Docente Certificado • Aval Fundaoboe';
-
   const muroPublicoValor = input.muroPublico ?? true;
 
-  const payloadSinMuroPublico = {
+  // A6: Nunca enviar campos institucionales administrados (verificado_fundaoboe,
+  // nivel_docente, nombre_publico) desde el formulario editable del docente.
+  const payloadSinAreasDeclaradas = {
     user_id: input.userId.trim(),
-    nombre_publico: nombrePublicoLimpio,
     bio: bioLimpia,
     trayectoria: trayectoriaLimpia,
     area_principal: areaPrincipal,
-    areas_certificadas: areasHomologadas,
     instrumentos: areasHomologadas,
     modalidades: ['online_en_vivo'],
-    nivel_docente: nivelLimpio,
     muestras_multimedia: muestrasValidadas,
-    verificado_fundaoboe: true,
+    muro_publico: muroPublicoValor,
   };
 
   const payloadCompleto = {
-    ...payloadSinMuroPublico,
-    muro_publico: muroPublicoValor,
+    ...payloadSinAreasDeclaradas,
+    areas_declaradas: areasHomologadas,
   };
 
   let avisoCompatibilidad: string | undefined;
@@ -626,29 +630,21 @@ export async function guardarMuroPublicoArtista(
     .single();
 
   if (error && esErrorColumnaFaltante(error)) {
-    // Respaldo controlado si la BD remota aún no aplicó la migración 20261208
-    const retryPre20261208 = await supabase
+    const retryPre20261216 = await supabase
       .from('perfiles_profesores')
-      .upsert([payloadSinMuroPublico], { onConflict: 'user_id' })
+      .upsert([payloadSinAreasDeclaradas], { onConflict: 'user_id' })
       .select('*')
       .single();
-    data = retryPre20261208.data;
-    error = retryPre20261208.error;
+    data = retryPre20261216.data;
+    error = retryPre20261216.error;
 
-    if (!error) {
-      avisoCompatibilidad =
-        'Se guardó tu muro artístico. Para persistir la visibilidad pública/privada en Supabase, aplica la migración 20261208_v5_virginia_auth_doc_and_wall.sql.';
-    } else if (esErrorColumnaFaltante(error)) {
-      // Respaldo controlado si la BD remota aún no aplicó la migración 20261206 (o 20261205)
+    if (error && esErrorColumnaFaltante(error)) {
       const payloadBase = {
         user_id: input.userId.trim(),
         bio: bioLimpia,
         area_principal: areaPrincipal,
-        areas_certificadas: areasHomologadas,
         instrumentos: areasHomologadas,
         modalidades: ['online_en_vivo'],
-        nivel_docente: nivelLimpio,
-        verificado_fundaoboe: true,
       };
       const retryBase = await supabase
         .from('perfiles_profesores')
@@ -659,7 +655,7 @@ export async function guardarMuroPublicoArtista(
       error = retryBase.error;
       if (!error) {
         avisoCompatibilidad =
-          'Se guardaron tu biografía y cátedras. Para persistir trayectoria y enlaces multimedia en Supabase, aplica la migración 20261206_v5_muro_publico_artista.sql.';
+          'Se guardaron tu biografía y cátedras. Algunas funciones extendidas del muro requieren actualizar el esquema del servidor.';
       }
     }
   }
@@ -684,10 +680,6 @@ export async function guardarMuroPublicoArtista(
 
   const perfil = mapearFilaADocenteCatalogo({
     ...(data as unknown as PerfilProfesorJoinRow),
-    nombre_publico:
-      (data as Record<string, unknown>).nombre_publico
-        ? String((data as Record<string, unknown>).nombre_publico)
-        : nombrePublicoLimpio,
     trayectoria:
       (data as Record<string, unknown>).trayectoria !== undefined
         ? String((data as Record<string, unknown>).trayectoria ?? '')

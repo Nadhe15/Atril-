@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { createConnection } from 'node:net';
 
 import {
   createCorrelationId,
@@ -194,6 +195,23 @@ describe('4. OBSERVABILIDAD MÍNIMA, LOPNNA Y DOD OPERATIVA — ATRIL v5.0 (Lab 
       const bodyMetrics = (await resMetrics.json()) as Record<string, unknown>;
       assert.ok(Number(bodyMetrics.requestsTotal) >= 3);
       assert.equal(bodyMetrics.errorsTotal, 1);
+
+      // 6. Cabecera Host inválida retorna HTTP 400 sin tumbar stagingServer
+      const resBadHost = await new Promise<number>((resolveStatus, rejectStatus) => {
+        const sock = createConnection({ host: '127.0.0.1', port: addr.port }, () => {
+          sock.write('GET /health HTTP/1.1\r\nHost: bad host invalid\r\nConnection: close\r\n\r\n');
+        });
+        let raw = '';
+        sock.on('data', (chunk) => {
+          raw += chunk.toString('utf8');
+        });
+        sock.on('end', () => {
+          const match = raw.match(/^HTTP\/1\.1\s+(\d+)/);
+          resolveStatus(match ? Number(match[1]) : 0);
+        });
+        sock.on('error', rejectStatus);
+      });
+      assert.equal(resBadHost, 400);
     } finally {
       await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
       fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -221,10 +239,18 @@ describe('4. OBSERVABILIDAD MÍNIMA, LOPNNA Y DOD OPERATIVA — ATRIL v5.0 (Lab 
     const downDocAndWall = path.join(rootDir, 'supabase/migrations/20261208_v5_virginia_auth_doc_and_wall.down.sql');
     const upUs08Cursos = path.join(rootDir, 'supabase/migrations/20261209_v5_us08_cursos_horarios.sql');
     const downUs08Cursos = path.join(rootDir, 'supabase/migrations/20261209_v5_us08_cursos_horarios.down.sql');
+    const upBaseUsuarios = path.join(rootDir, 'supabase/migrations/20261117_00_base_usuarios.sql');
+    const downBaseUsuarios = path.join(rootDir, 'supabase/migrations/20261117_00_base_usuarios.down.sql');
+    const upMentorHardening = path.join(rootDir, 'supabase/migrations/20261216_v5_mentor_security_hardening.sql');
+    const downMentorHardening = path.join(rootDir, 'supabase/migrations/20261216_v5_mentor_security_hardening.down.sql');
+    const edgeDocLogin = path.join(rootDir, 'supabase/functions/login-por-documento/index.ts');
+    const ciWorkflow = path.join(rootDir, '.github/workflows/ci.yml');
     const prTemplate = path.join(rootDir, '.github/PULL_REQUEST_TEMPLATE.md');
     const runbook = path.join(rootDir, 'RUNBOOK.md');
 
     for (const file of [
+      upBaseUsuarios,
+      downBaseUsuarios,
       upV5,
       downV5,
       upStride,
@@ -243,6 +269,10 @@ describe('4. OBSERVABILIDAD MÍNIMA, LOPNNA Y DOD OPERATIVA — ATRIL v5.0 (Lab 
       downDocAndWall,
       upUs08Cursos,
       downUs08Cursos,
+      upMentorHardening,
+      downMentorHardening,
+      edgeDocLogin,
+      ciWorkflow,
       prTemplate,
       runbook,
     ]) {

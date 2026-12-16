@@ -23,15 +23,27 @@ class SupabaseTestDatabase {
     mensajes: [],
     resenas_profesores: [],
     seguidores_profesores: [],
+    bloqueos_chat: [],
+    denuncias_chat: [],
     movimientos_escrow: [],
   };
   public realtimeListeners = new Map<string, Set<(payload: { new: Record<string, unknown> }) => void>>();
   public forceAuthError: string | null = null;
+  public enforceRlsForTest = false;
+  private lastTimestampMs = 0;
+
+  public nextIsoTimestamp(): string {
+    const now = Date.now();
+    this.lastTimestampMs = now > this.lastTimestampMs ? now : this.lastTimestampMs + 1;
+    return new Date(this.lastTimestampMs).toISOString();
+  }
 
   public reset(): void {
     this.authUsers.clear();
     this.currentSessionUser = null;
     this.forceAuthError = null;
+    this.enforceRlsForTest = false;
+    this.lastTimestampMs = 0;
     this.realtimeListeners.clear();
     this.tables = {
       usuarios: [],
@@ -76,6 +88,8 @@ class SupabaseTestDatabase {
       mensajes: [],
       resenas_profesores: [],
       seguidores_profesores: [],
+      bloqueos_chat: [],
+      denuncias_chat: [],
       movimientos_escrow: [],
     };
   }
@@ -186,14 +200,33 @@ class QueryBuilder {
     return { ...row };
   }
 
-  private execute(): { data: Record<string, unknown>[]; error: { message: string } | null } {
-    const list = testDb.tables[this.table] ?? [];
+  private isCurrentActorAdmin(): boolean {
+    const uid = testDb.currentSessionUser?.id;
+    if (!uid) return false;
+    const u = testDb.tables.usuarios.find((row) => row.id === uid);
+    return (
+      u?.estado_verificacion === 'verificado' &&
+      ['admin', 'administrador', 'superadmin'].includes(String(u?.rol ?? '').toLowerCase())
+    );
+  }
+
+  private getSourceList(): Record<string, unknown>[] {
+    if (this.table === 'docentes_publicos_v5') {
+      return (testDb.tables.perfiles_profesores ?? []).filter(
+        (r) => r.verificado_fundaoboe === true && r.muro_publico !== false
+      );
+    }
+    return testDb.tables[this.table] ?? [];
+  }
+
+  private execute(): { data: Record<string, unknown>[]; error: { message: string; code?: string } | null } {
+    const list = this.getSourceList();
 
     if (this.op === 'insert') {
       const rows: Record<string, unknown>[] = (
         this.payload as Record<string, unknown>[]
       ).map((r): Record<string, unknown> => {
-        const now = new Date().toISOString();
+        const now = testDb.nextIsoTimestamp();
         return {
           id:
             (r.id as string) ||
@@ -206,6 +239,13 @@ class QueryBuilder {
 
       if (this.table === 'conversaciones') {
         for (const r of rows) {
+          if (testDb.enforceRlsForTest) {
+            const alum = testDb.tables.usuarios.find((u) => u.id === r.alumno_id);
+            const prof = testDb.tables.perfiles_profesores.find((p) => p.user_id === r.profesor_id);
+            if (!alum || alum.estado_verificacion !== 'verificado' || !prof || prof.verificado_fundaoboe !== true) {
+              return { data: [], error: { code: '42501', message: 'RLS violation on conversaciones' } };
+            }
+          }
           const dup = list.find(
             (c) => c.alumno_id === r.alumno_id && c.profesor_id === r.profesor_id
           );
@@ -214,6 +254,25 @@ class QueryBuilder {
               data: [],
               error: { message: 'duplicate key value violates unique constraint UNIQUE(alumno_id, profesor_id)' },
             };
+          }
+        }
+      }
+
+      if (this.table === 'mensajes') {
+        for (const msg of rows) {
+          const conv = testDb.tables.conversaciones.find((c) => c.id === msg.conversacion_id);
+          if (conv) {
+            const blocked = (testDb.tables.bloqueos_chat ?? []).some(
+              (b) =>
+                (b.bloqueador_id === conv.alumno_id && b.bloqueado_id === conv.profesor_id) ||
+                (b.bloqueador_id === conv.profesor_id && b.bloqueado_id === conv.alumno_id)
+            );
+            if (blocked) {
+              return { data: [], error: { code: '42501', message: 'Usuario bloqueado en esta conversación.' } };
+            }
+            if (testDb.enforceRlsForTest && msg.remitente_id !== testDb.currentSessionUser?.id) {
+              return { data: [], error: { code: '42501', message: 'RLS violation: remitente_id != auth.uid()' } };
+            }
           }
         }
       }
@@ -238,6 +297,11 @@ class QueryBuilder {
       const rows = this.payload as Record<string, unknown>[];
       const result: Record<string, unknown>[] = [];
       for (const r of rows) {
+        if (this.table === 'perfiles_profesores' && testDb.enforceRlsForTest && !this.isCurrentActorAdmin()) {
+          if ('verificado_fundaoboe' in r || 'nivel_docente' in r) {
+            return { data: [], error: { code: '42501', message: 'Forbidden institutional field update' } };
+          }
+        }
         const idx = list.findIndex((item) =>
           this.onConflictCols.every(
             (col) => item[col] !== undefined && item[col] === r[col]
@@ -281,6 +345,26 @@ class QueryBuilder {
       const matched: Record<string, unknown>[] = [];
       for (let i = 0; i < list.length; i++) {
         if (this.filters.every((fn) => fn(list[i]))) {
+          if (this.table === 'usuarios' && testDb.enforceRlsForTest && !this.isCurrentActorAdmin()) {
+            const cur = list[i];
+            if (
+              ('estado_verificacion' in patch && patch.estado_verificacion !== cur.estado_verificacion) ||
+              ('rol' in patch && patch.rol !== cur.rol) ||
+              (cur.estado_verificacion === 'verificado' &&
+                ('cedula_identidad' in patch || 'es_menor' in patch || 'nombre_completo' in patch))
+            ) {
+              return { data: [], error: { code: '42501', message: 'Operación denegada por trigger de seguridad.' } };
+            }
+          }
+          if (this.table === 'conversaciones' && testDb.enforceRlsForTest && !this.isCurrentActorAdmin()) {
+            const cur = list[i];
+            if (
+              ('profesor_id' in patch && patch.profesor_id !== cur.profesor_id) ||
+              ('alumno_id' in patch && patch.alumno_id !== cur.alumno_id)
+            ) {
+              return { data: [], error: { code: '42501', message: 'Participantes de conversación inmutables.' } };
+            }
+          }
           list[i] = { ...list[i], ...patch };
           matched.push(list[i]);
         }
@@ -381,6 +465,20 @@ export const supabase = {
       return { error: null };
     },
 
+    async setSession({ access_token }: { access_token: string; refresh_token: string }) {
+      const email = access_token.replace(/^tok:/, '');
+      const user = testDb.authUsers.get(email);
+      if (!user) {
+        return { data: { user: null, session: null }, error: { message: 'Invalid token' } };
+      }
+      testDb.currentSessionUser = user;
+      return { data: { user, session: { user } }, error: null };
+    },
+
+    async resetPasswordForEmail(_email: string) {
+      return { data: {}, error: null };
+    },
+
     async updateUser({ password }: { password?: string }) {
       if (!testDb.currentSessionUser) {
         return { data: { user: null }, error: { message: 'Auth session missing' } };
@@ -413,26 +511,43 @@ export const supabase = {
     return new QueryBuilder(table);
   },
 
-  async rpc(fnName: string, params?: Record<string, unknown>) {
-    if (fnName === 'resolver_correo_por_documento') {
-      const docNormalizado = String(params?.p_documento ?? '')
-        .replace(/\s+/g, '')
-        .toUpperCase();
-      if (!docNormalizado) {
-        return { data: null, error: null };
+  functions: {
+    async invoke<T = Record<string, unknown>>(
+      fnName: string,
+      opts?: { body?: Record<string, unknown> }
+    ): Promise<{ data: T | null; error: { message: string } | null }> {
+      if (fnName === 'login-por-documento') {
+        const docNormalizado = String(opts?.body?.documento ?? '')
+          .replace(/\s+/g, '')
+          .toUpperCase();
+        const password = String(opts?.body?.password ?? '');
+        const usuario = testDb.tables.usuarios.find(
+          (u) =>
+            String(u.cedula_identidad ?? '')
+              .replace(/\s+/g, '')
+              .toUpperCase() === docNormalizado
+        );
+        const authUser = usuario ? testDb.authUsers.get(String(usuario.email)) : undefined;
+        if (!authUser || authUser.password !== password) {
+          return {
+            data: null,
+            error: { message: 'Documento o contraseña incorrectos.' },
+          };
+        }
+        return {
+          data: {
+            access_token: `tok:${authUser.email}`,
+            refresh_token: `ref:${authUser.email}`,
+            user: { id: authUser.id, user_metadata: authUser.user_metadata },
+          } as unknown as T,
+          error: null,
+        };
       }
-      const usuario = testDb.tables.usuarios.find(
-        (u) =>
-          String(u.cedula_identidad ?? '')
-            .replace(/\s+/g, '')
-            .toUpperCase() === docNormalizado
-      );
-      return {
-        data: usuario ? String(usuario.email) : null,
-        error: null,
-      };
-    }
+      return { data: null, error: { message: `Function ${fnName} not found` } };
+    },
+  },
 
+  async rpc(fnName: string, _params?: Record<string, unknown>) {
     return {
       data: null,
       error: {

@@ -203,7 +203,7 @@ export async function listarConversacionesUsuario(
 }
 
 /**
- * Obtiene el historial de mensajes ordenado cronológicamente (con límite de seguridad).
+ * Obtiene los últimos N mensajes de la conversación y los retorna en orden cronológico.
  */
 export async function obtenerMensajes(
   conversacionId: string,
@@ -216,14 +216,14 @@ export async function obtenerMensajes(
     .from('mensajes')
     .select('*')
     .eq('conversacion_id', conversacionId)
-    .order('created_at', { ascending: true })
+    .order('created_at', { ascending: false })
     .range(0, tope - 1);
 
   if (error) {
     throw new Error('No se pudo cargar el historial de mensajes. Intenta nuevamente.');
   }
 
-  const mensajes = (data ?? []) as MensajeRow[];
+  const mensajes = ((data ?? []) as MensajeRow[]).slice().reverse();
   MENSAJES_POR_CONVERSACION_CACHE.set(conversacionId, mensajes);
   return mensajes;
 }
@@ -361,4 +361,53 @@ export function suscribirMensajesConversacion(
       // Ignorar error al remover canal en desconexión
     }
   };
+}
+
+/**
+ * Registra una denuncia de seguridad sobre una conversación para revisión del equipo Fundaoboe (S1).
+ */
+export async function denunciarConversacion(input: {
+  conversacionId: string;
+  denuncianteId: string;
+  reportadoId: string;
+  motivo: string;
+  detalle?: string;
+}): Promise<void> {
+  const motivoLimpio = (input.motivo || '').trim();
+  if (!input.conversacionId || !input.denuncianteId || !input.reportadoId || motivoLimpio.length < 3) {
+    throw new Error('Indica un motivo válido para registrar la denuncia.');
+  }
+  const { error } = await supabase.from('denuncias_chat').insert([
+    {
+      conversacion_id: input.conversacionId.trim(),
+      denunciante_id: input.denuncianteId.trim(),
+      reportado_id: input.reportadoId.trim(),
+      motivo: motivoLimpio.slice(0, 120),
+      detalle: input.detalle?.trim() ? input.detalle.trim().slice(0, 1000) : null,
+    },
+  ]);
+  if (error) {
+    throw new Error('No se pudo registrar la denuncia en este momento. Intenta nuevamente.');
+  }
+}
+
+/**
+ * Bloquea a un usuario en la mensajería interna para impedir nuevos mensajes (S1).
+ */
+export async function bloquearUsuarioEnChat(
+  bloqueadorId: string,
+  bloqueadoId: string
+): Promise<void> {
+  if (!bloqueadorId || !bloqueadoId || bloqueadorId === bloqueadoId) {
+    throw new Error('No se pudo procesar el bloqueo solicitado.');
+  }
+  const { error } = await supabase
+    .from('bloqueos_chat')
+    .upsert(
+      [{ bloqueador_id: bloqueadorId.trim(), bloqueado_id: bloqueadoId.trim() }],
+      { onConflict: 'bloqueador_id,bloqueado_id' }
+    );
+  if (error) {
+    throw new Error('No se pudo bloquear al usuario en este momento. Intenta nuevamente.');
+  }
 }

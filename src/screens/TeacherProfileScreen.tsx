@@ -85,6 +85,7 @@ export default function TeacherProfileScreen({
     useState<MuestraMultimediaArtista | null>(null);
 
   // Estados de guardado (feedback en 3 estados)
+  const [cargaFallida, setCargaFallida] = useState<string | null>(null);
   const [erroresForm, setErroresForm] = useState<Record<string, string>>({});
   const [guardando, setGuardando] = useState<boolean>(false);
   const [guardadoOk, setGuardadoOk] = useState<boolean>(false);
@@ -95,6 +96,7 @@ export default function TeacherProfileScreen({
     let montado = true;
     (async () => {
       setCargando(true);
+      setCargaFallida(null);
       try {
         const ficha = await obtenerPerfilDocentePropio(usuario.id);
         if (!montado) return;
@@ -115,6 +117,14 @@ export default function TeacherProfileScreen({
           setMuroPublico(true);
           setBio(
             `Docente acreditado por el consejo académico de Fundaoboe en la cátedra de ${areaInicial}.`
+          );
+        }
+      } catch (err) {
+        if (montado) {
+          setCargaFallida(
+            err instanceof Error
+              ? err.message
+              : 'No se pudo cargar tu muro desde Supabase. Evita guardar para no sobrescribir tu perfil.'
           );
         }
       } finally {
@@ -223,7 +233,7 @@ export default function TeacherProfileScreen({
   };
 
   const handleGuardarMuro = async () => {
-    if (guardando) return;
+    if (guardando || cargaFallida) return;
     setErrorGuardado(null);
     setAvisoGuardado(null);
 
@@ -628,6 +638,14 @@ export default function TeacherProfileScreen({
               </View>
             )}
 
+            {cargaFallida ? (
+              <View style={styles.errorBanner} accessibilityRole="alert">
+                <Text style={styles.errorBannerText}>
+                  {cargaFallida} Recarga esta vista antes de guardar para no sobrescribir tus datos existentes.
+                </Text>
+              </View>
+            ) : null}
+
             {errorGuardado ? (
               <View style={styles.errorBanner} accessibilityRole="alert">
                 <Text style={styles.errorBannerText}>{errorGuardado}</Text>
@@ -647,6 +665,7 @@ export default function TeacherProfileScreen({
               fullWidth
               loading={guardando}
               loadingLabel="Guardando cambios..."
+              disabled={Boolean(cargaFallida)}
               done={guardadoOk}
               doneLabel="Muro público guardado"
               onPress={handleGuardarMuro}

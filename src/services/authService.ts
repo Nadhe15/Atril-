@@ -338,56 +338,43 @@ export async function iniciarSesionUnificado(
 
   let emailLimpio = rawIdentificador.toLowerCase();
 
+  const pDocumento = rawIdentificador.replace(/\s+/g, '').toUpperCase();
   if (esDocumento) {
-    const pDocumento = rawIdentificador.replace(/\s+/g, '').toUpperCase();
     if (!pDocumento) {
       throw new Error(
         'Documento o contraseña incorrectos. Verifica tus datos e intenta de nuevo.'
       );
     }
 
-    const { data: emailResuelto, error: rpcError } = await supabase.rpc(
-      'resolver_correo_por_documento',
-      { p_documento: pDocumento }
-    );
+    const { data: fnData, error: fnError } = await supabase.functions.invoke<{
+      access_token?: string;
+      refresh_token?: string;
+      user?: { id: string; user_metadata?: Record<string, unknown> };
+      error?: string;
+    }>('login-por-documento', {
+      body: { documento: pDocumento, password },
+    });
 
-    if (rpcError) {
-      const errCode = (rpcError as { code?: string }).code || '';
-      const errMsg = (rpcError.message || '').toLowerCase();
-      if (
-        errCode === '42883' ||
-        errMsg.includes('could not find the function') ||
-        errMsg.includes('function')
-      ) {
-        logger.warn({
-          flow: 'auth_login',
-          action: 'resolver_correo_por_documento',
-          correlationId,
-          status: 'error',
-          durationMs: Date.now() - startedAt,
-          error: rpcError,
-          errorCode: 'AUTH_DOC_RPC_MISSING',
-        });
-        throw new Error(
-          'El acceso por cédula o pasaporte requiere aplicar la migración 20261208 en Supabase. Mientras tanto, ingresa con tu correo electrónico.'
-        );
-      }
-
+    if (fnError || !fnData?.access_token || !fnData?.refresh_token) {
+      const errMsg = (fnError?.message || fnData?.error || '').toLowerCase();
       if (errMsg.includes('fetch') || errMsg.includes('network')) {
         throw new Error(
-          'No se pudo conectar con Supabase. Verifica tu conexión o las variables reales del archivo .env.'
+          'No se pudo conectar con el servicio de autenticación. Verifica tu conexión.'
         );
       }
-
-      throw new Error(
-        'Documento o contraseña incorrectos. Verifica tus datos e intenta de nuevo.'
-      );
-    }
-
-    if (typeof emailResuelto !== 'string' || !emailResuelto.trim()) {
+      if (errMsg.includes('confirm')) {
+        throw new Error(
+          'Debes confirmar tu correo electrónico antes de iniciar sesión. Revisa tu bandeja de entrada.'
+        );
+      }
+      if (errMsg.includes('demasiados intentos') || errMsg.includes('429')) {
+        throw new Error(
+          'Demasiados intentos fallidos. Espera unos minutos e intenta nuevamente.'
+        );
+      }
       logger.warn({
         flow: 'auth_login',
-        action: 'iniciar_sesion_documento_no_encontrado',
+        action: 'login_por_documento',
         correlationId,
         status: 'denied',
         durationMs: Date.now() - startedAt,
@@ -398,7 +385,61 @@ export async function iniciarSesionUnificado(
       );
     }
 
-    emailLimpio = emailResuelto.trim().toLowerCase();
+    const { data: sessionSetData, error: sessionSetError } =
+      await supabase.auth.setSession({
+        access_token: fnData.access_token,
+        refresh_token: fnData.refresh_token,
+      });
+
+    if (sessionSetError || !sessionSetData?.user) {
+      throw new Error(
+        'No se pudo iniciar la sesión en este momento. Intenta nuevamente.'
+      );
+    }
+
+    const docUser = sessionSetData.user;
+    const docMeta = (docUser.user_metadata || {}) as Record<string, unknown>;
+    const { data: docUsuarioData, error: docQueryError } = await supabase
+      .from('usuarios')
+      .select('*')
+      .eq('id', docUser.id)
+      .maybeSingle();
+
+    if (docQueryError) {
+      throw new Error('No se pudo cargar tu perfil desde Supabase. Intenta nuevamente.');
+    }
+
+    const perfilDoc = docUsuarioData
+      ? construirPerfilDesdeFuenteBD(
+          {
+            ...(docUsuarioData as Partial<Usuario>),
+            id: docUser.id,
+            email: docUser.email || '',
+          },
+          docMeta
+        )
+      : construirPerfilDesdeFuenteBD(
+          {
+            id: docUser.id,
+            email: docUser.email || '',
+            estado_verificacion: 'pendiente',
+          },
+          docMeta
+        );
+
+    logger.info({
+      flow: 'auth_login',
+      action: 'iniciar_sesion_unificado_documento',
+      correlationId,
+      actorRole: perfilDoc.rol_v5,
+      status: 'ok',
+      durationMs: Date.now() - startedAt,
+      metadata: {
+        userId: perfilDoc.id,
+        estadoVerificacion: perfilDoc.estado_verificacion,
+      },
+    });
+    return perfilDoc;
   }
 
   const { data: signInData, error: signInError } =
@@ -641,14 +682,33 @@ export async function cerrarSesionGlobal(): Promise<void> {
 
 /**
  * Permite al usuario autenticado cambiar su propia contraseña desde Mi Perfil.
- * Exige mínimo 8 caracteres y confirmación coincidente; jamás registra la contraseña en logs.
+ * Si se indica `contrasenaActual`, reautentica antes de actualizar la contraseña.
  */
 export async function cambiarContrasenaActual(
   nuevaContrasena: string,
-  confirmarContrasena: string
+  confirmarContrasena: string,
+  contrasenaActual?: string
 ): Promise<void> {
   const correlationId = createCorrelationId('pwd');
   const startedAt = Date.now();
+
+  if (typeof contrasenaActual === 'string') {
+    if (!contrasenaActual.trim()) {
+      throw new Error('Ingresa tu contraseña actual para confirmar el cambio.');
+    }
+    const { data: sess } = await supabase.auth.getSession();
+    const userEmail = sess?.session?.user?.email;
+    if (!userEmail) {
+      throw new Error('Tu sesión expiró. Inicia sesión nuevamente.');
+    }
+    const { error: reauthErr } = await supabase.auth.signInWithPassword({
+      email: userEmail,
+      password: contrasenaActual,
+    });
+    if (reauthErr) {
+      throw new Error('La contraseña actual no es correcta.');
+    }
+  }
 
   const checkPwd = validarFortalezaContrasena(nuevaContrasena);
   if (!checkPwd.esValida) {
@@ -692,6 +752,22 @@ export async function cambiarContrasenaActual(
     status: 'ok',
     durationMs: Date.now() - startedAt,
   });
+}
+
+/**
+ * Envía un correo oficial de recuperación de contraseña a través de Supabase Auth.
+ */
+export async function solicitarRecuperacionContrasena(email: string): Promise<void> {
+  const emailLimpio = (email || '').trim().toLowerCase();
+  if (!emailLimpio || !emailLimpio.includes('@')) {
+    throw new Error('Ingresa un correo electrónico válido para recuperar tu acceso.');
+  }
+  const { error } = await supabase.auth.resetPasswordForEmail(emailLimpio);
+  if (error) {
+    throw new Error(
+      'No se pudo enviar el correo de recuperación en este momento. Intenta más tarde.'
+    );
+  }
 }
 
 export async function registrarUsuarioConRol(

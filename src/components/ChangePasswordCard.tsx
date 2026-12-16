@@ -22,6 +22,7 @@ export default function ChangePasswordCard({
   onGlobalSignOut,
 }: ChangePasswordCardProps) {
   const [abierto, setAbierto] = useState(false);
+  const [claveActual, setClaveActual] = useState('');
   const [nuevaClave, setNuevaClave] = useState('');
   const [confirmarClave, setConfirmarClave] = useState('');
   const [mostrarClaves, setMostrarClaves] = useState(false);
@@ -48,7 +49,8 @@ export default function ChangePasswordCard({
 
     setGuardando(true);
     try {
-      await cambiarContrasenaActual(nuevaClave, confirmarClave);
+      await cambiarContrasenaActual(nuevaClave, confirmarClave, claveActual);
+      setClaveActual('');
       setNuevaClave('');
       setConfirmarClave('');
       setActualizadaOk(true);
@@ -89,6 +91,19 @@ export default function ChangePasswordCard({
 
       {abierto && (
         <View style={styles.form}>
+          <FormInput
+            label="Contraseña actual"
+            placeholder="Ingresa tu contraseña vigente"
+            value={claveActual}
+            onChangeText={(t) => {
+              setClaveActual(t);
+              setErrorMsg(null);
+              setActualizadaOk(false);
+            }}
+            secureTextEntry={!mostrarClaves}
+            autoComplete="current-password"
+          />
+
           <FormInput
             label="Nueva contraseña"
             placeholder="Ej. Oboe2026!"

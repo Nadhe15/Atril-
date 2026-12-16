@@ -185,7 +185,23 @@ function sendJson(res, statusCode, correlationId, payload) {
     const incomingCorr = req.headers['x-correlation-id'];
     const correlationId = sanitizeCorrelationId(incomingCorr);
 
-    const urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+    let urlObj;
+    try {
+      urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+    } catch {
+      res.writeHead(400, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'X-Correlation-Id': correlationId,
+      });
+      res.end(
+        JSON.stringify({
+          errorCode: 'ATRIL_INVALID_REQUEST_URL',
+          message: 'Encabezado Host o URL de solicitud inválida.',
+          correlationId,
+        })
+      );
+      return;
+    }
     const pathname = urlObj.pathname;
     const method = req.method || 'GET';
     const envName = runtimeEnv.ATRIL_ENV || 'staging';

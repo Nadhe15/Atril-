@@ -61,6 +61,19 @@ declare module 'node:http' {
   }
 }
 
+declare module 'node:net' {
+  export interface Socket {
+    write(data: string): boolean;
+    on(event: 'data', cb: (chunk: { toString(encoding?: string): string }) => void): this;
+    on(event: 'end', cb: () => void): this;
+    on(event: 'error', cb: (err: Error) => void): this;
+  }
+  export function createConnection(
+    options: { host: string; port: number },
+    connectionListener?: () => void
+  ): Socket;
+}
+
 declare module '../server/stagingServer.mjs' {
   import type { Server } from 'node:http';
   export interface StagingServerOptions {

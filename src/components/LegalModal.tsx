@@ -56,15 +56,17 @@ export default function LegalModal({
                 <Text style={styles.heading}>2. Privacidad y aislamiento (RLS)</Text>
                 <Text style={styles.body}>
                   Tu correo, cédula y teléfono nunca son visibles en el directorio público ni en el
-                  perfil de profesores. Las conversaciones internas están protegidas por políticas
-                  Row Level Security (RLS) en PostgreSQL.
+                  perfil de profesores, y la validación por documento se procesa en servidor sin
+                  exponer correos. Las conversaciones internas están protegidas por Row Level
+                  Security (RLS); únicamente si un participante denuncia una sala, el equipo
+                  administrativo de Fundaoboe puede revisarla.
                 </Text>
 
                 <Text style={styles.heading}>3. Protección de menores (LOPNNA)</Text>
                 <Text style={styles.body}>{AVISO_LEGAL_LOPNNA_MENORES}</Text>
                 <Text style={styles.body}>
-                  Los menores nunca tienen perfil público y sus nombres completos se enmascaran en
-                  cualquier valoración pública.
+                  Los menores nunca tienen perfil público y sus nombres completos se enmascaran
+                  automáticamente en la base de datos antes de mostrar cualquier valoración pública.
                 </Text>
 
                 <Text style={styles.heading}>4. Almacenamiento técnico y sin rastreadores</Text>

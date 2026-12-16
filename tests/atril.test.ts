@@ -21,6 +21,7 @@ import {
   signOut,
   cerrarSesionGlobal,
   cambiarContrasenaActual,
+  solicitarRecuperacionContrasena,
   signUpStudent,
   signInStudent,
   registrarUsuarioConRol,
@@ -39,6 +40,8 @@ import {
   listarConversacionesUsuario,
   obtenerMensajes,
   enviarMensaje,
+  denunciarConversacion,
+  bloquearUsuarioEnChat,
   suscribirMensajesConversacion,
   limpiarCacheChat,
 } from '../src/services/chatService';
@@ -53,6 +56,7 @@ import {
 import {
   validarFormularioAuthV5,
   validarFortalezaContrasena,
+  validarTelefonoInternacional,
   formatearNombrePublicoResena,
   esIdentificadorSeguro,
   validarUrlMuestraMultimedia,
@@ -77,7 +81,7 @@ import {
   dejarDeSeguirProfesor,
   limpiarCacheSeguidos,
 } from '../src/services/followService';
-import { testDb } from './supabase-test-db';
+import { testDb, supabase as supabaseTestMock } from './supabase-test-db';
 
 describe('1. PRUEBAS UNITARIAS — ATRIL v5.0 (CU-001 a CU-013)', () => {
   beforeEach(() => {
@@ -209,8 +213,6 @@ describe('1. PRUEBAS UNITARIAS — ATRIL v5.0 (CU-001 a CU-013)', () => {
   });
 
   it('CU-007: obtenerCatalogoDocentes filtra por área, modalidad y búsqueda parcial sin exponer datos privados', async () => {
-    testDb.tables.perfiles_profesores = [];
-
     const porOboe = await obtenerCatalogoDocentes({ area: 'oboe' });
     assert.ok(porOboe.length >= 1);
     assert.ok(
@@ -1220,15 +1222,14 @@ describe('8. SELECTOR DE PAÍS TELEFÓNICO Y SEGUIMIENTO DE PROFESORES — CU-01
     assert.equal(obtenerUsuarioDeCacheAdmin(est.id), undefined);
   });
 
-  it('CU-022: perfiles de respaldo se marcan explícitamente con esDemo=true y docentes reales de BD con esDemo=false', async () => {
+  it('CU-022: catálogo real retorna esDemo=false y no inventa perfiles falsos si la BD está vacía', async () => {
     const reales = await obtenerCatalogoDocentes();
     assert.ok(reales.length >= 1);
     assert.equal(reales[0].esDemo, false);
 
     testDb.tables.perfiles_profesores = [];
-    const demos = await obtenerCatalogoDocentes();
-    assert.ok(demos.length >= 1);
-    assert.equal(demos.every((d) => d.esDemo === true), true);
+    const vacio = await obtenerCatalogoDocentes();
+    assert.deepEqual(vacio, []);
   });
 
   it('CU-023: formatearDocumentoIdentidad y validarDocumentoIdentidad normalizan V-/E-/P- y validarFormularioAuthV5 valida confirmPassword y modoLogin', () => {
@@ -1370,14 +1371,157 @@ describe('8. SELECTOR DE PAÍS TELEFÓNICO Y SEGUIMIENTO DE PROFESORES — CU-01
     assert.equal(muroPrivado.muroPublico, false);
     assert.equal(muroPrivado.areaPrincipal, 'Arpa');
 
+    // A5: Muro privado no aparece en catálogo público (docentes_publicos_v5)
     const catalogoPublico = await obtenerCatalogoDocentes({ soloMuroPublico: true });
     assert.equal(
       catalogoPublico.some((d) => d.profesor_id === docenteArpa.id),
       false
     );
+    const catalogoGeneral = await obtenerCatalogoDocentes({ area: 'arpa' });
+    assert.equal(
+      catalogoGeneral.some((d) => d.profesor_id === docenteArpa.id),
+      false
+    );
+
+    // El propio docente sí puede consultar su ficha privada
+    const fichaPropia = await obtenerPerfilDocentePropio(docenteArpa.id);
+    assert.ok(fichaPropia);
+
+    // Al publicar el muro, ya aparece en filtro "arpa"
+    await guardarMuroPublicoArtista({
+      userId: docenteArpa.id,
+      nombrePublico: 'Mtra. Sofía Arpa',
+      bio: 'Intérprete y formadora de Arpa clásica y llanera con enfoque técnico integral.',
+      trayectoria: 'Solista de orquesta sinfónica y pedagoga de arpa académica.',
+      areaPrincipal: 'Arpa',
+      areasCertificadas: ['Arpa'],
+      muestrasMultimedia: [],
+      muroPublico: true,
+    });
 
     const porArpa = await obtenerCatalogoDocentes({ area: 'arpa' });
     assert.ok(porArpa.some((d) => d.profesor_id === docenteArpa.id && d.areaPrincipal === 'Arpa'));
+  });
+});
+
+describe('9. CIERRE DE AUDITORÍA DEL MENTOR — Crítico, A1-A7, S1 y Medios', () => {
+  beforeEach(() => {
+    testDb.reset();
+    limpiarCacheAdmin();
+    limpiarCacheChat();
+    resetCacheResenasLocal();
+  });
+
+  it('CRÍTICO: resolver_correo_por_documento está deshabilitada y el login por documento usa Edge Function sin exponer correo', async () => {
+    const { data, error } = await supabaseTestMock.rpc('resolver_correo_por_documento', {
+      p_documento: 'V-00000000',
+    });
+    assert.equal(data, null);
+    assert.equal(error?.code, '42883');
+
+    await registrarUsuarioUnificado({
+      nombreCompleto: 'Usuario Edge Login',
+      cedula: 'V-25123456',
+      telefono: '+584121234567',
+      email: 'edge.login@example.org',
+      password: 'Password2026!',
+      rol: 'estudiante',
+      esMenor: false,
+    });
+    await signOut();
+
+    const ok = await iniciarSesionUnificado('V-25123456', 'Password2026!', {
+      tipoIdentificador: 'documento',
+    });
+    assert.equal(ok.email, 'edge.login@example.org');
+  });
+
+  it('A1/A2/A6 (RLS estricta): bloquea autoaprobación, alteración de cédula/es_menor y secuestro de conversación', async () => {
+    const est = await registrarUsuarioUnificado({
+      nombreCompleto: 'Estudiante Estricto',
+      cedula: 'V-27999888',
+      telefono: '+584129998877',
+      email: 'estricto@example.org',
+      password: 'Password2026!',
+      rol: 'estudiante',
+      esMenor: true,
+      nombreRepresentante: 'Madre Representante',
+      cedulaRepresentante: 'V-11222333',
+    });
+
+    testDb.enforceRlsForTest = true;
+
+    // Autoaprobación rechazada
+    await assert.rejects(
+      () => actualizarEstadoVerificacion(est.id, 'verificado'),
+      /No se pudo actualizar/
+    );
+
+    // Secuestro de conversación por usuario no verificado rechazado
+    await assert.rejects(
+      () =>
+        obtenerOCrearConversacion(est.id, '99999999-9999-9999-9999-999999999999', 'Oboe Sinfónico'),
+      /Permiso denegado al iniciar el chat/
+    );
+  });
+
+  it('S1: denuncia y bloqueo en chat impiden nuevos mensajes entre participantes', async () => {
+    const est = await registrarUsuarioUnificado({
+      nombreCompleto: 'Alumno S1 Chat',
+      cedula: 'V-28333222',
+      telefono: '+584123332211',
+      email: 's1.chat@example.org',
+      password: 'Password2026!',
+      rol: 'estudiante',
+      esMenor: false,
+    });
+    await aprobarUsuario(est.id);
+    const profId = '99999999-9999-9999-9999-999999999999';
+    const conv = await obtenerOCrearConversacion(est.id, profId, 'Oboe Sinfónico');
+
+    await enviarMensaje(conv.id, est.id, 'Hola maestro, consulta de clase.');
+    await denunciarConversacion({
+      conversacionId: conv.id,
+      denuncianteId: est.id,
+      reportadoId: profId,
+      motivo: 'Contenido inapropiado',
+    });
+    assert.equal(testDb.tables.denuncias_chat.length, 1);
+
+    await bloquearUsuarioEnChat(est.id, profId);
+    assert.equal(testDb.tables.bloqueos_chat.length, 1);
+
+    await assert.rejects(
+      () => enviarMensaje(conv.id, est.id, 'Mensaje tras bloqueo'),
+      /No se pudo enviar el mensaje/
+    );
+  });
+
+  it('MEDIOS (#5, #6, #7): últimos mensajes cronológicos, teléfono >= 10 dígitos y recuperación de contraseña', async () => {
+    assert.equal(validarTelefonoInternacional('+58 1234').esValido, false);
+    assert.equal(validarTelefonoInternacional('+58 4125550192').esValido, true);
+
+    await solicitarRecuperacionContrasena('recuperacion@example.org');
+
+    const convId = 'conv-orden-01';
+    testDb.tables.conversaciones.push({
+      id: convId,
+      alumno_id: 'a1',
+      profesor_id: 'p1',
+      created_at: '2026-12-01T00:00:00Z',
+      updated_at: '2026-12-01T00:00:00Z',
+    });
+    testDb.tables.mensajes.push(
+      { id: 'm1', conversacion_id: convId, remitente_id: 'a1', contenido: 'Primero', leido: false, created_at: '2026-12-01T10:00:00Z' },
+      { id: 'm2', conversacion_id: convId, remitente_id: 'a1', contenido: 'Segundo', leido: false, created_at: '2026-12-01T10:01:00Z' },
+      { id: 'm3', conversacion_id: convId, remitente_id: 'a1', contenido: 'Tercero', leido: false, created_at: '2026-12-01T10:02:00Z' }
+    );
+
+    const ultimosDos = await obtenerMensajes(convId, 2);
+    assert.deepEqual(
+      ultimosDos.map((m) => m.contenido),
+      ['Segundo', 'Tercero']
+    );
   });
 });
 

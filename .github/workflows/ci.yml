@@ -1,0 +1,42 @@
+name: ATRIL v5 CI & Security Checks
+
+on:
+  push:
+    branches: [main, feat/auditoria-seguridad-ux-v5, deploy/nadheska-netlify-supabase]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Instalar dependencias
+        run: npm ci --legacy-peer-deps
+
+      - name: TypeScript check
+        run: npm run typecheck
+
+      - name: SAST (detección de secretos y service_role JWT)
+        run: npm run audit:sast
+
+      - name: Suite de pruebas y cobertura
+        run: npm run test:coverage
+
+      - name: Auditoría de dependencias (solo severidad alta/crítica)
+        run: npm audit --audit-level=high
+
+      - name: Build Expo Web
+        env:
+          EXPO_PUBLIC_SUPABASE_URL: https://ci-placeholder.supabase.co
+          EXPO_PUBLIC_SUPABASE_ANON_KEY: ci-anon-key-placeholder
+        run: npm run build:web

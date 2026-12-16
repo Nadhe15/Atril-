@@ -344,6 +344,22 @@ export function validarFortalezaContrasena(password?: string | null): {
   return { esValida: true };
 }
 
+export function validarTelefonoInternacional(telefono: string): {
+  esValido: boolean;
+  error?: string;
+} {
+  const limpio = (telefono || '').trim();
+  const digitos = limpio.replace(/\D/g, '');
+  const minDigitos = limpio.startsWith('+') ? 9 : 7;
+  if (!limpio || digitos.length < minDigitos || digitos.length > 15) {
+    return {
+      esValido: false,
+      error: 'Ingresa un teléfono válido (mínimo 7 dígitos locales o internacional con código de país).',
+    };
+  }
+  return { esValido: true };
+}
+
 export function esUuidValido(valor?: string | null): boolean {
   return typeof valor === 'string' && REGEX_UUID.test(valor.trim());
 }
@@ -368,8 +384,9 @@ export function validarFormularioAuthV5(input: FormValidationInput): {
     if (!input.cedula.trim() || input.cedula.trim().length < 5) {
       errores.cedula = 'Ingresa un número de cédula o documento válido (mínimo 5 caracteres).';
     }
-    if (!input.telefono.trim() || input.telefono.trim().length < 7) {
-      errores.telefono = 'Ingresa un teléfono de contacto válido (mínimo 7 dígitos).';
+    const checkTel = validarTelefonoInternacional(input.telefono);
+    if (!checkTel.esValido && checkTel.error) {
+      errores.telefono = checkTel.error;
     }
 
     if (input.rolRegistro === 'docente') {

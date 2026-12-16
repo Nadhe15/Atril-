@@ -12,7 +12,6 @@
 import React, { useEffect, useState } from 'react';
 import {
   LayoutAnimation,
-  Linking,
   Platform,
   SafeAreaView,
   ScrollView,
@@ -35,6 +34,7 @@ import {
   iniciarSesionUnificado,
   PerfilUsuarioAtril,
   registrarUsuarioUnificado,
+  solicitarRecuperacionContrasena,
 } from '../services/authService';
 import {
   AREAS_CATEDRAS_OFICIALES,
@@ -215,6 +215,10 @@ export default function AuthLandingScreen({
   const [enviando, setEnviando] = useState(false);
   const [legalModalTab, setLegalModalTab] = useState<LegalTab | null>(null);
   const [mostrarAyudaClave, setMostrarAyudaClave] = useState(false);
+  const [emailRecuperacion, setEmailRecuperacion] = useState('');
+  const [enviandoRecuperacion, setEnviandoRecuperacion] = useState(false);
+  const [msgRecuperacion, setMsgRecuperacion] = useState<string | null>(null);
+  const [errRecuperacion, setErrRecuperacion] = useState<string | null>(null);
 
   // Directorio externo público y Muro Público del Artista
   const [docentesExternos, setDocentesExternos] = useState<DocenteCatalogoItem[]>([]);
@@ -1008,19 +1012,52 @@ export default function AuthLandingScreen({
                   {mostrarAyudaClave && (
                     <View style={styles.helpCard}>
                       <Text style={styles.helpCardText}>
-                        Para restablecer tu acceso, escribe desde tu correo registrado a{' '}
-                        <Text
-                          style={styles.consentLink}
-                          onPress={() =>
-                            Linking.openURL(
-                              'mailto:acreditacion@fundaoboe.org.ve?subject=Recuperaci%C3%B3n%20de%20acceso%20ATRIL'
-                            ).catch(() => {})
-                          }
-                        >
-                          acreditacion@fundaoboe.org.ve
-                        </Text>
-                        .
+                        Ingresa tu correo registrado para enviarte un enlace de recuperación de acceso:
                       </Text>
+                      <FormInput
+                        label="Correo de recuperación"
+                        placeholder="usuario@correo.com"
+                        value={emailRecuperacion || email}
+                        onChangeText={(t) => {
+                          setEmailRecuperacion(t);
+                          setErrRecuperacion(null);
+                          setMsgRecuperacion(null);
+                        }}
+                        keyboardType="email-address"
+                        autoCapitalize="none"
+                        errorText={errRecuperacion || undefined}
+                      />
+                      {msgRecuperacion ? (
+                        <Text style={[styles.helpCardText, { color: THEME.successText, marginBottom: 6 }]}>
+                          {msgRecuperacion}
+                        </Text>
+                      ) : null}
+                      <AppButton
+                        label="Enviar enlace de recuperación"
+                        variant="secondary"
+                        compact
+                        loading={enviandoRecuperacion}
+                        onPress={async () => {
+                          if (enviandoRecuperacion) return;
+                          setErrRecuperacion(null);
+                          setMsgRecuperacion(null);
+                          setEnviandoRecuperacion(true);
+                          try {
+                            await solicitarRecuperacionContrasena(emailRecuperacion || email);
+                            setMsgRecuperacion(
+                              'Si el correo existe en Fundaoboe, recibirás un enlace para restablecer tu contraseña.'
+                            );
+                          } catch (err) {
+                            setErrRecuperacion(
+                              err instanceof Error
+                                ? err.message
+                                : 'No se pudo enviar el enlace de recuperación.'
+                            );
+                          } finally {
+                            setEnviandoRecuperacion(false);
+                          }
+                        }}
+                      />
                     </View>
                   )}
                 </View>
