@@ -8,6 +8,7 @@
  */
 import React, { useEffect, useState } from 'react';
 import {
+  BackHandler,
   Platform,
   SafeAreaView,
   ScrollView,
@@ -145,6 +146,58 @@ export default function App() {
       authListener?.subscription?.unsubscribe();
     };
   }, []);
+
+  // Soporte de botón físico Atrás en Android (evita cerrar la app de golpe)
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (legalTab !== null) {
+        setLegalTab(null);
+        return true;
+      }
+      if (conversacionActiva !== null) {
+        setConversacionActiva(null);
+        return true;
+      }
+      if (profesorSeleccionado !== null) {
+        setProfesorSeleccionado(null);
+        return true;
+      }
+
+      const rolActual = usuarioActual
+        ? usuarioActual.rol_v5 ?? normalizarRolV5(usuarioActual.rol)
+        : null;
+
+      if (usuarioActual && usuarioActual.estado_verificacion === 'verificado') {
+        if (rolActual === 'docente' && teacherTab !== 'perfil') {
+          setTeacherTab('perfil');
+          return true;
+        }
+        if (rolActual === 'estudiante' && studentTab !== 'profesores') {
+          setStudentTab('profesores');
+          return true;
+        }
+      }
+
+      if (!usuarioActual && !mostrarSplash) {
+        setMostrarSplash(true);
+        return true;
+      }
+
+      return false;
+    });
+
+    return () => subscription.remove();
+  }, [
+    legalTab,
+    conversacionActiva,
+    profesorSeleccionado,
+    usuarioActual,
+    studentTab,
+    teacherTab,
+    mostrarSplash,
+  ]);
 
   const handleIngresoExitoso = (perfil: PerfilUsuarioAtril) => {
     const rolNorm = perfil.rol_v5 ?? normalizarRolV5(perfil.rol);

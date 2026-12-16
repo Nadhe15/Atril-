@@ -1,10 +1,9 @@
 // src/lib/secureStorage.ts
 /**
- * Adaptador de almacenamiento seguro de sesión para Supabase Auth (SEG-07).
- * - En móvil nativo (iOS/Android): usa `expo-secure-store` si está disponible en el runtime
- *   (con respaldo seguro a AsyncStorage si el valor excede el límite de 2 KB de SecureStore
- *   o el módulo nativo no está enlazado).
- * - En Expo Web / Node: evita fallos en SSR/test y utiliza almacenamiento de sesión/web.
+ * Adaptador de almacenamiento seguro de sesión para Supabase Auth (SEG-07 / Medio #1).
+ * - En móvil nativo (iOS/Android): cifra con `expo-secure-store` soportando fragmentación
+ *   automática en bloques de 1800 bytes para sesiones JWT > 2 KB (límite nativo de SecureStore).
+ * - En Expo Web / Node: utiliza AsyncStorage / memoria en SSR sin romper pruebas ni web.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
@@ -14,16 +13,22 @@ interface SecureStoreLike {
   deleteItemAsync: (key: string) => Promise<void>;
 }
 
+const CHUNK_SIZE = 1800;
+const chunkCountKey = (key: string) => `${key}.__chunk_count`;
+const chunkPartKey = (key: string, idx: number) => `${key}.__chunk_${idx}`;
 const memoryFallback = new Map<string, string>();
 
-function isWebRuntime(): boolean {
+function isWebOrNodeRuntime(): boolean {
+  if (typeof process !== 'undefined' && process.env?.ATRIL_TEST_MODE === '1') {
+    return true;
+  }
   return typeof window !== 'undefined' && typeof window.document !== 'undefined';
 }
 
 function getNativeSecureStore(): SecureStoreLike | null {
-  if (isWebRuntime()) return null;
+  if (isWebOrNodeRuntime()) return null;
   try {
-    // Carga dinámica opcional para no romper Expo Web ni Node Test Runner
+    // Carga dinámica para no romper Expo Web ni Node Test Runner
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const mod = require('expo-secure-store') as Partial<SecureStoreLike>;
     if (
@@ -34,9 +39,21 @@ function getNativeSecureStore(): SecureStoreLike | null {
       return mod as SecureStoreLike;
     }
   } catch {
-    // Fallback a AsyncStorage cuando expo-secure-store no está instalado en el runtime
+    // Fallback controlado si el runtime no incluye el módulo nativo
   }
   return null;
+}
+
+async function clearNativeChunks(store: SecureStoreLike, key: string): Promise<void> {
+  const countRaw = await store.getItemAsync(chunkCountKey(key));
+  const count = Number(countRaw || '0');
+  if (Number.isFinite(count) && count > 0) {
+    for (let i = 0; i < count; i += 1) {
+      await store.deleteItemAsync(chunkPartKey(key, i)).catch(() => {});
+    }
+  }
+  await store.deleteItemAsync(chunkCountKey(key)).catch(() => {});
+  await store.deleteItemAsync(key).catch(() => {});
 }
 
 export const secureAuthStorage = {
@@ -44,8 +61,20 @@ export const secureAuthStorage = {
     const nativeStore = getNativeSecureStore();
     if (nativeStore) {
       try {
-        const val = await nativeStore.getItemAsync(key);
-        if (val !== null) return val;
+        const direct = await nativeStore.getItemAsync(key);
+        if (direct !== null) return direct;
+
+        const countRaw = await nativeStore.getItemAsync(chunkCountKey(key));
+        const count = Number(countRaw || '0');
+        if (Number.isFinite(count) && count > 0) {
+          const parts: string[] = [];
+          for (let i = 0; i < count; i += 1) {
+            const chunk = await nativeStore.getItemAsync(chunkPartKey(key, i));
+            if (chunk === null) return null;
+            parts.push(chunk);
+          }
+          return parts.join('');
+        }
       } catch {
         // Fallback abajo
       }
@@ -59,9 +88,20 @@ export const secureAuthStorage = {
 
   async setItem(key: string, value: string): Promise<void> {
     const nativeStore = getNativeSecureStore();
-    if (nativeStore && value.length <= 2000) {
+    if (nativeStore) {
       try {
-        await nativeStore.setItemAsync(key, value);
+        await clearNativeChunks(nativeStore, key);
+        if (value.length <= CHUNK_SIZE) {
+          await nativeStore.setItemAsync(key, value);
+        } else {
+          const totalChunks = Math.ceil(value.length / CHUNK_SIZE);
+          for (let i = 0; i < totalChunks; i += 1) {
+            const slice = value.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
+            await nativeStore.setItemAsync(chunkPartKey(key, i), slice);
+          }
+          await nativeStore.setItemAsync(chunkCountKey(key), String(totalChunks));
+        }
+        await AsyncStorage.removeItem(key).catch(() => {});
         return;
       } catch {
         // Fallback abajo
@@ -77,11 +117,7 @@ export const secureAuthStorage = {
   async removeItem(key: string): Promise<void> {
     const nativeStore = getNativeSecureStore();
     if (nativeStore) {
-      try {
-        await nativeStore.deleteItemAsync(key);
-      } catch {
-        // Continuar limpieza
-      }
+      await clearNativeChunks(nativeStore, key).catch(() => {});
     }
     try {
       await AsyncStorage.removeItem(key);
