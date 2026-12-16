@@ -29,6 +29,12 @@
     },
     "plugins": [
       "expo-secure-store"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "af6921fa-8fed-4e2f-9e65-40ea233ee6cc"
+      }
+    },
+    "owner": "muel1104"
   }
 }
