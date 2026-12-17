@@ -1,5 +1,5 @@
 # Configuración automática de despliegue para Netlify — ATRIL v5.0 (FundaOboeHJK)
-# Rama recomendada en Netlify: feature/auth-y-reserva-modular
+# Rama recomendada en Netlify: feat/auditoria-seguridad-ux-v5
 # Variables obligatorias en Netlify (Site configuration -> Environment variables):
 #   - EXPO_PUBLIC_SUPABASE_URL
 #   - EXPO_PUBLIC_SUPABASE_ANON_KEY
@@ -7,7 +7,7 @@
 [build]
   command = "npm run build:web"
   publish = "dist"
-  functions = "netlify/functions-disabled"
+  functions = "netlify/functions"
 
 [build.environment]
   NODE_VERSION = "22"
@@ -16,16 +16,31 @@
   ATRIL_ENV = "staging"
   SECRETS_SCAN_OMIT_KEYS = "EXPO_PUBLIC_SUPABASE_URL,EXPO_PUBLIC_SUPABASE_ANON_KEY"
 
+# Endpoints operativos de salud y preparación (Netlify Functions)
+[[redirects]]
+  from = "/health"
+  to = "/.netlify/functions/health"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/ready"
+  to = "/.netlify/functions/ready"
+  status = 200
+  force = true
+
 # Fallback SPA para Expo Web (evita 404 al recargar cualquier ruta)
 [[redirects]]
   from = "/*"
   to = "/index.html"
   status = 200
 
-# Cabeceras básicas de seguridad HTTP
+# Cabeceras de seguridad HTTP endurecidas (SEG-06 / P4)
 [[headers]]
   for = "/*"
   [headers.values]
     X-Frame-Options = "DENY"
     X-Content-Type-Options = "nosniff"
     Referrer-Policy = "strict-origin-when-cross-origin"
+    Strict-Transport-Security = "max-age=31536000; includeSubDomains"
+    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; font-src 'self' data:; frame-src https://www.youtube-nocookie.com; frame-ancestors 'none';"

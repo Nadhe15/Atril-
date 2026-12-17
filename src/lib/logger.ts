@@ -1,9 +1,9 @@
 // src/lib/logger.ts
 /**
- * Módulo de Observabilidad Mínima — ATRIL v5.0 (Laboratorio 7 / DoD Operativa)
+ * Módulo de Observabilidad Mínima — ATRIL v5.0 (Laboratorio 7 / SEG-06)
  * Emite logs estructurados en formato JSON de una línea con:
  * - correlationId (ID de correlación trazable de punta a punta)
- * - Sanitización automática anti-PII y anti-secretos (cumplimiento STRIDE y LOPNNA)
+ * - Sanitización recursiva anti-PII y anti-secretos (objetos, arreglos, strings y error.message)
  * - Contadores de métricas básicas (total, errores, tasa de error y latencia p95)
  */
 
@@ -73,6 +73,27 @@ function isSilentTestOutput(): boolean {
 }
 
 /**
+ * Sanitiza cadenas libres removiendo correos, tokens JWT, cédulas (V-/E-) y teléfonos (SEG-06).
+ */
+export function sanitizeLogString(raw: string): string {
+  return raw
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[REDACTED_EMAIL]')
+    .replace(/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}/g, '[REDACTED_JWT]')
+    .replace(/\b[VEJPG]-?\d{6,9}\b/gi, '[REDACTED_ID]')
+    .replace(/(?:\+58\s?|0)(?:412|414|416|424|426|212)[-.\s]?\d{3}[-.\s]?\d{4}/g, '[REDACTED_PHONE]');
+}
+
+function sanitizeLogValue(value: unknown): unknown {
+  if (value === null || value === undefined) return value;
+  if (typeof value === 'string') return sanitizeLogString(value);
+  if (Array.isArray(value)) return value.map((item) => sanitizeLogValue(item));
+  if (typeof value === 'object') {
+    return sanitizeLogMetadata(value as Record<string, unknown>);
+  }
+  return value;
+}
+
+/**
  * Genera un identificador de correlación único por operación/petición HTTP.
  * Formato: `atril-<timestamp36>-<8hex>`
  */
@@ -84,7 +105,7 @@ export function createCorrelationId(prefix = 'atril'): string {
 
 /**
  * Redacta claves sensibles (credenciales, secretos y PII de estudiantes/menores LOPNNA)
- * antes de emitir cualquier evento de log estructurado.
+ * de forma recursiva en objetos, arreglos y cadenas libres.
  */
 export function sanitizeLogMetadata(
   input?: Record<string, unknown>
@@ -97,27 +118,7 @@ export function sanitizeLogMetadata(
       clean[key] = '[REDACTED]';
       continue;
     }
-
-    if (value && typeof value === 'object' && !Array.isArray(value)) {
-      clean[key] = sanitizeLogMetadata(value as Record<string, unknown>);
-      continue;
-    }
-
-    if (typeof value === 'string') {
-      // Redactar correos o tokens JWT si aparecieran incrustados en valores libres
-      const maskedEmail = value.replace(
-        /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi,
-        '[REDACTED_EMAIL]'
-      );
-      const maskedJwt = maskedEmail.replace(
-        /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}/g,
-        '[REDACTED_JWT]'
-      );
-      clean[key] = maskedJwt;
-      continue;
-    }
-
-    clean[key] = value;
+    clean[key] = sanitizeLogValue(value);
   }
   return clean;
 }
@@ -201,13 +202,13 @@ export function emitStructuredLog(params: LogParams): StructuredLogEntry {
       errorPayload = {
         name: params.error.name || 'Error',
         code: params.errorCode,
-        message: params.error.message,
+        message: sanitizeLogString(params.error.message || ''),
       };
     } else {
       errorPayload = {
         name: 'Error',
         code: params.errorCode,
-        message: String(params.error),
+        message: sanitizeLogString(String(params.error)),
       };
     }
   }

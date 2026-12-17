@@ -8,14 +8,13 @@ Plataforma educativa de mercado musical tutelado desarrollada por el **Equipo 2*
 
 1. **Bienvenida y Acceso Unificado (`SplashScreen` → `AuthLandingScreen`):**
    - Registro e inicio de sesión unificado para **Estudiante Mayor de Edad**, **Estudiante Menor de Edad con Representante Legal** (cumplimiento estricto **LOPNNA**) y **Profesor / Maestro** (con selección de cátedra oficial).
-   - Incluye pestaña pública **Profesores** y **¿Quiénes Somos?** sin exponer datos privados (correo, teléfono ni cédula).
-   - Cuenta con botones de **Acceso Rápido Demo** (`Superadmin Virginia`, `Maestro Verificado`, `Estudiante Verificado` y `Cuenta Pendiente`) para facilitar las pruebas E2E y la coevaluación.
+   - Incluye vista pública **Profesores** y **¿Quiénes Somos?** sin exponer datos privados (correo, teléfono ni cédula), así como aceptación de Términos de Uso y Política de Privacidad de Fundaoboe.
 2. **Acreditación y Entrevista Externa por Correo (`PendingVerificationScreen`):**
-   - Toda cuenta nueva inicia en estado `pendiente`. El sistema bloquea el acceso al catálogo interno y al chat e instruye al postulante a enviar sus recaudos y coordinar su entrevista por correo (`acreditacion@fundaoboe.org.ve`).
-3. **Consola Superadmin FundaOboeHJK (`AdminDashboardScreen`):**
-   - Permite filtrar usuarios por estado (`pendiente | verificado | suspendido | todos`) y rol (`docente | estudiante`), ejecutando `aprobarUsuario` (`verificado`) o `suspenderUsuario` (`suspendido`).
-4. **Catálogo Certificado y Mensajería Directa Tutelada (`StudentTeachersScreen` → `TeacherDetailScreen` → `ChatRoomScreen`):**
-   - Los estudiantes verificados exploran las 8 cátedras certificadas (`Oboe Sinfónico`, `Fagot`, `Guitarra Clásica`, `Cuatro Venezolano`, `Violín`, `Canto`, `Armonía`, `Lenguaje Musical`), filtran por modalidad y abren una sala de chat directa con el docente verificado para coordinar sus clases.
+   - Toda cuenta nueva inicia en estado `pendiente`. El sistema bloquea el acceso al directorio completo y al chat e instruye al postulante a enviar sus recaudos y coordinar su entrevista por correo (`acreditacion@fundaoboe.org.ve`).
+3. **Consola Superadmin Fundaoboe (`AdminDashboardScreen`):**
+   - Permite filtrar usuarios por estado (`pendiente | verificado | suspendido | todos`), rol (`docente | estudiante`) y búsqueda por nombre/correo/cédula, ejecutando `aprobarUsuario` (`verificado`) o `suspenderUsuario` (`suspendido` con modal de confirmación).
+4. **Directorio Certificado, Chat Interno y Reseñas (`StudentTeachersScreen` → `TeacherDetailScreen` → `ChatRoomScreen`):**
+   - Los estudiantes verificados exploran las 8 cátedras certificadas en modalidad **100 % online**, abren una sala de chat directa con el docente verificado y publican reseñas y valoraciones post-actividad (US-06, 1 a 5 estrellas y comentario).
 
 ---
 
@@ -70,7 +69,7 @@ npm run web
 
 - **Plantilla de Pull Request con Checklist DoD y Declaración de IA (`N0`–`N3`):** [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md)
 - **Runbook Operativo v0 (Una Página):** [`RUNBOOK.md`](RUNBOOK.md) — verificación de salud, diagnóstico por `correlationId`, reinicio, rollback, reversión de migraciones y rotación de secretos.
-- **Migraciones Versionadas y Reversibles:** [`supabase/migrations/`](supabase/migrations/README.md) (`20261118_v5_mvp_verification_chat.{sql,down.sql}` y `20261122_v5_stride_rls_hardening.{sql,down.sql}`).
+- **Migraciones Versionadas y Reversibles:** [`supabase/migrations/`](supabase/migrations/README.md) (`20261118`, `20261122`, `20261123`, `20261204` y `20261205`, todas con archivo `.down.sql`).
 - **Decisiones de Arquitectura (ADRs):** [`docs/adr/ADR-001`](docs/adr/ADR-001-verificacion-externa-fundaoboe-v5.md) y [`docs/adr/ADR-002`](docs/adr/ADR-002-observabilidad-minima-health-ready-logs.md).
 - **Servidor de Staging y Endpoints Operativos:**
   ```bash
@@ -80,11 +79,11 @@ npm run web
   curl http://localhost:8081/health
   curl http://localhost:8081/ready
   curl http://localhost:8081/metrics
-  # Escaneo SAST de secretos:
+  # Escaneo SAST multiplataforma de secretos:
   npm run audit:sast
   ```
-- **Despliegue Automático en Netlify (`netlify.toml` + `.nvmrc` + `netlify/functions/`):**
-  - Al importar la rama `feature/auth-y-reserva-modular` en Netlify, `netlify.toml` configura automáticamente `NODE_VERSION=22`, el comando `npm run build:web`, la carpeta `dist`, la redirección SPA y las funciones `/health` y `/ready`.
+- **Despliegue Automático en Netlify (`netlify.toml` + `.nvmrc`):**
+  - `netlify.toml` configura `NODE_VERSION=22`, `npm run build:web`, publicación de `dist`, cabeceras de seguridad HTTP (`CSP`, `HSTS`, `X-Frame-Options`, `nosniff`) y fallback SPA. Nota operativa: `netlify/functions` permanece deshabilitado temporalmente (`functions = "netlify/functions-disabled"`); los probes `/health`, `/ready` y `/metrics` operan sobre `server/stagingServer.mjs`.
   - Solo se deben configurar en **Netlify → Environment variables**: `EXPO_PUBLIC_SUPABASE_URL` y `EXPO_PUBLIC_SUPABASE_ANON_KEY`.
 
 

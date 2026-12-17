@@ -1,416 +1,324 @@
 // src/screens/StudentProfileScreen.tsx
-import React, { useEffect, useState } from 'react';
-import {
-  StyleSheet,
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-} from 'react-native';
+/**
+ * Perfil del Estudiante Verificado — ATRIL v5.0.
+ * Destino limpio de la barra inferior de 4 íconos (Profesores · Muro · Mensajes · Mi Perfil):
+ * - Resumen de cuenta verificada y protección LOPNNA (si es menor de edad).
+ * - Lista de profesores que sigue con acceso directo a su muro o dejar de seguir.
+ * - Datos privados y acceso directo a Privacidad / Borrado de datos.
+ */
+import React, { useEffect, useMemo, useState } from 'react';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import THEME, { RADII, SHADOWS } from '../constants/theme';
 import { PerfilUsuarioAtril } from '../services/authService';
-import { useParentProfiles } from '../hooks/useParentProfiles';
+import { obtenerCatalogoDocentes } from '../services/teacherCatalogService';
+import { DocenteCatalogoItem } from '../types/atril.types';
+import AppButton from '../components/AppButton';
+import AppIcon from '../components/AppIcon';
+import ChangePasswordCard from '../components/ChangePasswordCard';
 
 export interface StudentProfileScreenProps {
-  usuario: PerfilUsuarioAtril | null;
-  tutorId: string;
-  onLogout: () => void;
+  usuario: PerfilUsuarioAtril;
+  followedTeacherIds: string[];
+  onToggleFollow: (profesorId: string) => void | Promise<void>;
+  onSelectTeacher: (docente: DocenteCatalogoItem) => void;
+  onExploreWall: () => void;
+  onOpenPrivacy: () => void;
+  onGlobalSignOut?: () => Promise<void> | void;
 }
 
 export default function StudentProfileScreen({
   usuario,
-  tutorId,
-  onLogout,
+  followedTeacherIds,
+  onToggleFollow,
+  onSelectTeacher,
+  onExploreWall,
+  onOpenPrivacy,
+  onGlobalSignOut,
 }: StudentProfileScreenProps) {
-  const esApoderado = usuario?.tipo_estudiante === 'apoderado';
-  const {
-    subperfiles,
-    alumnoActivo,
-    cargarSubperfiles,
-    seleccionarHijoPorId,
-    registrarNuevoHijo,
-  } = useParentProfiles();
-
-  const [nombreHijo, setNombreHijo] = useState<string>('');
-  const [edadHijo, setEdadHijo] = useState<string>('10');
-  const [instrumentoHijo, setInstrumentoHijo] = useState<string>('Oboe');
-  const [mensajeHijo, setMensajeHijo] = useState<string | null>(null);
+  const [catalogo, setCatalogo] = useState<DocenteCatalogoItem[]>([]);
 
   useEffect(() => {
-    if (esApoderado) {
-      cargarSubperfiles(tutorId);
-    }
-  }, [esApoderado, tutorId, cargarSubperfiles]);
+    let activo = true;
+    (async () => {
+      try {
+        const lista = await obtenerCatalogoDocentes({ limit: 80 });
+        if (activo) setCatalogo(lista);
+      } catch {
+        // Silencioso si está offline
+      }
+    })();
+    return () => {
+      activo = false;
+    };
+  }, []);
 
-  const handleAgregarHijo = async () => {
-    if (!nombreHijo.trim() || nombreHijo.trim().length < 2) {
-      setMensajeHijo('⚠ Ingresa el nombre y apellido de tu hijo.');
-      return;
-    }
-    const edadNum = parseInt(edadHijo, 10);
-    if (isNaN(edadNum) || edadNum < 4 || edadNum > 17) {
-      setMensajeHijo('⚠ La edad del representado menor debe estar entre 4 y 17 años.');
-      return;
-    }
-
-    const creado = await registrarNuevoHijo({
-      tutorId,
-      nombre_menor: nombreHijo.trim(),
-      edad_anos: edadNum,
-      instrumento: instrumentoHijo.trim() || 'Oboe',
-      nivel: 'iniciacion',
-    });
-
-    setNombreHijo('');
-    setMensajeHijo(`✓ Hijo registrado: ${creado.nombre_menor} (${creado.instrumento})`);
-  };
-
-  const nombreMostrar = usuario?.nombre_completo || 'Estudiante ATRIL';
-  const emailMostrar = usuario?.email || 'Sin correo registrado';
-  const cedulaMostrar = usuario?.cedula_identidad || 'No especificada';
+  const profesoresSeguidos = useMemo(() => {
+    const set = new Set(followedTeacherIds);
+    return catalogo.filter((d) => set.has(d.profesor_id));
+  }, [catalogo, followedTeacherIds]);
 
   return (
     <View style={styles.container}>
-      <View style={styles.headerBlock}>
-        <Text style={styles.microTag}>MI CUENTA ATRIL</Text>
-        <Text style={styles.title}>Resumen de Perfil</Text>
-        <Text style={styles.subtitle}>
-          Datos de titularidad sincronizados con Supabase Auth.
+      {/* Cabecera del Estudiante */}
+      <View style={styles.heroCard}>
+        <View style={styles.verifiedBadge}>
+          <AppIcon name="shield" size={13} color={THEME.gold} />
+          <Text style={styles.verifiedText}>Estudiante verificado · Fundaoboe</Text>
+        </View>
+        <Text style={styles.name}>{usuario.nombre_completo}</Text>
+        <Text style={styles.subText}>
+          {usuario.es_menor
+            ? 'Cuenta menor de edad tutelada (LOPNNA)'
+            : 'Estudiante acreditado · Fundaoboe'}
         </Text>
       </View>
 
-      {/* Ficha de Datos del Titular */}
+      {/* Profesores que sigue */}
       <View style={styles.card}>
-        <View style={styles.rolePill}>
-          <Text style={styles.rolePillText}>
-            {esApoderado
-              ? '👨‍👧 PADRE / REPRESENTANTE LEGAL (A1)'
-              : '🎓 ESTUDIANTE MAYOR DE EDAD (A0)'}
+        <View style={styles.cardHeader}>
+          <AppIcon name="heartFilled" size={16} color={THEME.primary} />
+          <Text style={styles.cardTitle}>
+            Profesores que sigues ({followedTeacherIds.length})
           </Text>
         </View>
 
-        <View style={styles.rowItem}>
-          <Text style={styles.rowLabel}>Nombre completo:</Text>
-          <Text style={styles.rowValue}>{nombreMostrar}</Text>
-        </View>
-
-        <View style={styles.rowItem}>
-          <Text style={styles.rowLabel}>Correo electrónico:</Text>
-          <Text style={styles.rowValue}>{emailMostrar}</Text>
-        </View>
-
-        <View style={styles.rowItem}>
-          <Text style={styles.rowLabel}>Cédula / Documento:</Text>
-          <Text style={styles.rowValue}>{cedulaMostrar}</Text>
-        </View>
-
-        <View style={styles.rowItem}>
-          <Text style={styles.rowLabel}>Modalidad de cuenta:</Text>
-          <Text style={styles.rowValue}>
-            {esApoderado
-              ? 'Gestión parental de menores representados'
-              : 'Autonomía académica y financiera directa (+18)'}
-          </Text>
-        </View>
-      </View>
-
-      {/* SECCIÓN EXCLUSIVA PARA PADRE / REPRESENTANTE: Gestión de Hijos con Nombres Propios */}
-      {esApoderado && (
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>Mis Hijos / Representados</Text>
-          <Text style={styles.helperText}>
-            Agrega el nombre real de cada hijo menor de edad y selecciona para cuál de ellos vas a reservar clases:
-          </Text>
-
-          {subperfiles.length === 0 ? (
-            <View style={styles.emptyChildrenBox}>
-              <Text style={styles.emptyChildrenText}>
-                Aún no has agregado ningún hijo. Escribe sus datos abajo para registrarlo.
-              </Text>
-            </View>
-          ) : (
-            <View style={styles.childrenList}>
-              {subperfiles.map((hijo) => {
-                const esActivo = alumnoActivo?.id === hijo.id;
-                return (
-                  <TouchableOpacity
-                    key={hijo.id}
-                    style={[styles.childItem, esActivo && styles.childItemActive]}
-                    onPress={() => seleccionarHijoPorId(hijo.id)}
-                  >
-                    <View>
-                      <Text style={styles.childName}>
-                        {hijo.nombre_menor} ({hijo.edad_anos} años)
-                      </Text>
-                      <Text style={styles.childSub}>
-                        Instrumento: {hijo.instrumento}
-                      </Text>
-                    </View>
-                    <View
-                      style={[
-                        styles.activeChildBadge,
-                        esActivo && styles.activeChildBadgeSelected,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.activeChildBadgeText,
-                          esActivo && { color: BLANCO },
-                        ]}
-                      >
-                        {esActivo ? '✓ Activo' : 'Elegir'}
-                      </Text>
-                    </View>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          )}
-
-          {/* Formulario para Agregar Nuevo Hijo */}
-          <View style={styles.addFormDivider} />
-          <Text style={styles.subFormTitle}>＋ Agregar Nuevo Hijo / Representado</Text>
-
-          <TextInput
-            style={styles.input}
-            placeholder="Nombre y Apellido del menor (ej. Valentina Gómez)"
-            placeholderTextColor="#94A3B8"
-            value={nombreHijo}
-            onChangeText={setNombreHijo}
-          />
-
-          <View style={styles.rowInputs}>
-            <TextInput
-              style={[styles.input, { flex: 1 }]}
-              placeholder="Edad (4-17)"
-              placeholderTextColor="#94A3B8"
-              keyboardType="numeric"
-              value={edadHijo}
-              onChangeText={setEdadHijo}
-            />
-            <TextInput
-              style={[styles.input, { flex: 2 }]}
-              placeholder="Instrumento (ej. Oboe, Fagot)"
-              placeholderTextColor="#94A3B8"
-              value={instrumentoHijo}
-              onChangeText={setInstrumentoHijo}
+        {profesoresSeguidos.length === 0 ? (
+          <View style={styles.emptyFollows}>
+            <Text style={styles.emptyFollowsText}>
+              Aún no sigues profesores. Explora el Muro de Artistas para seguir a tus maestros
+              favoritos y tener sus muestras siempre a mano.
+            </Text>
+            <AppButton
+              label="Explorar Muro de Artistas"
+              variant="secondary"
+              icon="compass"
+              compact
+              onPress={onExploreWall}
             />
           </View>
+        ) : (
+          <View style={styles.followList}>
+            {profesoresSeguidos.map((doc) => (
+              <View key={doc.id} style={styles.followRow}>
+                <TouchableOpacity
+                  style={{ flex: 1 }}
+                  onPress={() => onSelectTeacher(doc)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Abrir muro de ${doc.nombre}`}
+                >
+                  <Text style={styles.followName}>{doc.nombre}</Text>
+                  <Text style={styles.followArea}>{doc.areaPrincipal}</Text>
+                </TouchableOpacity>
+                <AppButton
+                  label="Ver muro"
+                  variant="secondary"
+                  compact
+                  onPress={() => onSelectTeacher(doc)}
+                />
+                <TouchableOpacity
+                  style={styles.unfollowIconBtn}
+                  onPress={() => onToggleFollow(doc.profesor_id)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Dejar de seguir a ${doc.nombre}`}
+                >
+                  <AppIcon name="close" size={15} color={THEME.textMuted} />
+                </TouchableOpacity>
+              </View>
+            ))}
+          </View>
+        )}
+      </View>
 
-          {mensajeHijo && (
-            <Text style={styles.feedbackText}>{mensajeHijo}</Text>
-          )}
-
-          <TouchableOpacity
-            style={styles.addBtn}
-            activeOpacity={0.85}
-            onPress={handleAgregarHijo}
-          >
-            <Text style={styles.addBtnText}>Guardar Hijo en Mi Cuenta</Text>
-          </TouchableOpacity>
+      {/* Datos privados de la cuenta */}
+      <View style={styles.card}>
+        <View style={styles.cardHeader}>
+          <AppIcon name="lock" size={16} color={THEME.primary} />
+          <Text style={styles.cardTitle}>Datos privados de tu cuenta</Text>
         </View>
-      )}
 
-      {/* Botón Cerrar Sesión */}
-      <TouchableOpacity
-        style={styles.logoutFullBtn}
-        activeOpacity={0.85}
-        onPress={onLogout}
-      >
-        <Text style={styles.logoutFullBtnText}>Cerrar Sesión de Supabase Auth</Text>
-      </TouchableOpacity>
+        <View style={styles.infoList}>
+          <View style={styles.infoRow}>
+            <Text style={styles.infoLabel}>Correo electrónico</Text>
+            <Text style={styles.infoValue} selectable>
+              {usuario.email}
+            </Text>
+          </View>
+          <View style={styles.infoRow}>
+            <Text style={styles.infoLabel}>Cédula o documento</Text>
+            <Text style={styles.infoValue} selectable>
+              {usuario.cedula_identidad || 'No especificada'}
+            </Text>
+          </View>
+          <View style={styles.infoRow}>
+            <Text style={styles.infoLabel}>Teléfono de contacto</Text>
+            <Text style={styles.infoValue} selectable>
+              {usuario.telefono || 'No especificado'}
+            </Text>
+          </View>
+
+          {usuario.es_menor && (
+            <>
+              <View style={styles.infoRow}>
+                <Text style={styles.infoLabel}>Representante legal (LOPNNA)</Text>
+                <Text style={styles.infoValue}>
+                  {usuario.nombre_representante || 'Registrado'}
+                </Text>
+              </View>
+              <View style={styles.infoRow}>
+                <Text style={styles.infoLabel}>Cédula del representante</Text>
+                <Text style={styles.infoValue}>
+                  {usuario.cedula_representante || 'Registrada'}
+                </Text>
+              </View>
+            </>
+          )}
+        </View>
+
+        <Text style={styles.privacyHint}>
+          Tu correo, teléfono y cédula jamás se muestran en público. Toda coordinación con los
+          profesores ocurre en el chat interno de ATRIL.
+        </Text>
+
+        <AppButton
+          label="Eliminar cuenta y privacidad"
+          variant="secondary"
+          icon="shield"
+          fullWidth
+          onPress={onOpenPrivacy}
+          style={{ marginTop: 12 }}
+        />
+      </View>
+
+      <ChangePasswordCard onGlobalSignOut={onGlobalSignOut} />
     </View>
   );
 }
 
-const AZUL_REY = '#1D4ED8';
-const AZUL_INSTITUCIONAL = '#1E40AF';
-const AZUL_MARINO = '#0A192F';
-const FONDO = '#F8FAFC';
-const BLANCO = '#FFFFFF';
-const VERDE = '#059669';
-const ROJO = '#DC2626';
-
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: FONDO,
+    gap: 14,
+    paddingBottom: 16,
   },
-  headerBlock: {
-    marginBottom: 14,
+  heroCard: {
+    backgroundColor: THEME.navy,
+    borderRadius: RADII.lg,
+    padding: 18,
+    ...SHADOWS.card,
   },
-  microTag: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: AZUL_REY,
-    letterSpacing: 0.4,
-    marginBottom: 2,
+  verifiedBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    alignSelf: 'flex-start',
+    backgroundColor: THEME.navySurface,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADII.sm,
+    marginBottom: 10,
   },
-  title: {
+  verifiedText: {
+    color: THEME.gold,
+    fontSize: 11.5,
+    fontWeight: '600',
+  },
+  name: {
+    color: THEME.surface,
     fontSize: 20,
-    fontWeight: '900',
-    color: AZUL_MARINO,
-    marginBottom: 4,
+    fontWeight: '700',
   },
-  subtitle: {
-    fontSize: 12.5,
-    color: '#64748B',
-    lineHeight: 18,
+  subText: {
+    color: THEME.surfaceSub,
+    fontSize: 13,
+    marginTop: 4,
+    lineHeight: 19,
   },
   card: {
-    backgroundColor: BLANCO,
-    borderRadius: 18,
-    padding: 18,
+    backgroundColor: THEME.surface,
+    borderRadius: RADII.lg,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    marginBottom: 14,
+    borderColor: THEME.borderUi,
+    padding: 16,
+    ...SHADOWS.card,
   },
-  rolePill: {
-    backgroundColor: '#DBEAFE',
-    alignSelf: 'flex-start',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 6,
-    marginBottom: 14,
-  },
-  rolePillText: {
-    color: AZUL_INSTITUCIONAL,
-    fontSize: 10.5,
-    fontWeight: '800',
-  },
-  rowItem: {
+  cardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
     marginBottom: 10,
   },
-  rowLabel: {
-    fontSize: 11.5,
-    color: '#64748B',
+  cardTitle: {
+    fontSize: 15.5,
+    fontWeight: '700',
+    color: THEME.textTitle,
+  },
+  emptyFollows: {
+    backgroundColor: THEME.background,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    borderColor: THEME.borderSoft,
+    padding: 14,
+    gap: 10,
+    alignItems: 'flex-start',
+  },
+  emptyFollowsText: {
+    fontSize: 13,
+    color: THEME.textMuted,
+    lineHeight: 19,
+  },
+  followList: {
+    gap: 8,
+  },
+  followRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: THEME.background,
+    borderWidth: 1,
+    borderColor: THEME.borderSoft,
+    borderRadius: RADII.md,
+    padding: 10,
+  },
+  followName: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: THEME.textTitle,
+  },
+  followArea: {
+    fontSize: 12,
+    color: THEME.primary,
+    fontWeight: '500',
+    marginTop: 2,
+  },
+  unfollowIconBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: RADII.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  infoList: {
+    gap: 10,
+  },
+  infoRow: {
+    borderBottomWidth: 1,
+    borderBottomColor: THEME.borderSoft,
+    paddingBottom: 8,
+  },
+  infoLabel: {
+    fontSize: 12,
     fontWeight: '600',
+    color: THEME.textMuted,
     marginBottom: 2,
   },
-  rowValue: {
+  infoValue: {
     fontSize: 14,
-    color: AZUL_MARINO,
-    fontWeight: '800',
+    fontWeight: '500',
+    color: THEME.textBody,
   },
-  sectionTitle: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: AZUL_MARINO,
-    marginBottom: 4,
-  },
-  helperText: {
+  privacyHint: {
     fontSize: 12,
-    color: '#64748B',
-    lineHeight: 17,
-    marginBottom: 12,
-  },
-  emptyChildrenBox: {
-    backgroundColor: FONDO,
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    borderRadius: 10,
-    padding: 12,
-    marginBottom: 10,
-  },
-  emptyChildrenText: {
-    fontSize: 12,
-    color: '#475569',
-    textAlign: 'center',
-  },
-  childrenList: {
-    gap: 8,
-    marginBottom: 10,
-  },
-  childItem: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    backgroundColor: FONDO,
-    borderWidth: 1.5,
-    borderColor: '#CBD5E1',
-    borderRadius: 12,
-    padding: 12,
-  },
-  childItemActive: {
-    backgroundColor: '#EFF6FF',
-    borderColor: AZUL_REY,
-  },
-  childName: {
-    fontSize: 13.5,
-    fontWeight: '800',
-    color: AZUL_MARINO,
-  },
-  childSub: {
-    fontSize: 11.5,
-    color: '#64748B',
-  },
-  activeChildBadge: {
-    backgroundColor: '#E2E8F0',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 8,
-  },
-  activeChildBadgeSelected: {
-    backgroundColor: AZUL_REY,
-  },
-  activeChildBadgeText: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: '#475569',
-  },
-  addFormDivider: {
-    height: 1,
-    backgroundColor: '#E2E8F0',
-    marginVertical: 12,
-  },
-  subFormTitle: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: AZUL_INSTITUCIONAL,
-    marginBottom: 8,
-  },
-  input: {
-    backgroundColor: FONDO,
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 13,
-    color: '#0F172A',
-    marginBottom: 8,
-  },
-  rowInputs: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  feedbackText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: VERDE,
-    marginBottom: 8,
-  },
-  addBtn: {
-    backgroundColor: VERDE,
-    borderRadius: 10,
-    paddingVertical: 12,
-    alignItems: 'center',
-  },
-  addBtnText: {
-    color: BLANCO,
-    fontSize: 13,
-    fontWeight: '800',
-  },
-  logoutFullBtn: {
-    backgroundColor: '#FEF2F2',
-    borderWidth: 1.5,
-    borderColor: ROJO,
-    borderRadius: 12,
-    paddingVertical: 14,
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  logoutFullBtnText: {
-    color: ROJO,
-    fontSize: 13,
-    fontWeight: '800',
+    color: THEME.textMuted,
+    marginTop: 10,
+    lineHeight: 18,
   },
 });

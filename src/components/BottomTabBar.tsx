@@ -1,31 +1,35 @@
 // src/components/BottomTabBar.tsx
+/**
+ * Barra de Navegación Inferior — ATRIL v5.0 (UX-06 — Videos v14 y v35).
+ * - Destinos puros con ícono SVG consistente + etiqueta corta (sin botones de acción).
+ * - Estado activo combina forma (pill + ícono relleno) y color, sin salto vertical (`activeDot` eliminado).
+ * - Atributos ARIA `accessibilityRole="tab"` + `accessibilityState={{ selected }}`, áreas táctiles >= 44px.
+ */
 import React from 'react';
-import {
-  StyleSheet,
-  View,
-  Text,
-  TouchableOpacity,
-  Platform,
-} from 'react-native';
-import THEME from '../constants/theme';
+import { Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import THEME, { LAYOUT, RADII } from '../constants/theme';
+import AppIcon, { IconName } from './AppIcon';
 
-export type StudentTabKey = 'profesores' | 'chat';
-export type TeacherTabKey = 'perfil' | 'chat';
+export type StudentTabKey = 'profesores' | 'muro' | 'chat' | 'perfil';
+export type TeacherTabKey = 'perfil' | 'muro' | 'chat';
 
-interface TabItem<T extends string> {
+interface TabDef<T extends string> {
   key: T;
   label: string;
-  icon: string;
+  icon: IconName;
 }
 
-const STUDENT_TABS: TabItem<StudentTabKey>[] = [
-  { key: 'profesores', label: 'Profesores', icon: '🎼' },
-  { key: 'chat', label: 'Mensajes', icon: '💬' },
+const STUDENT_TABS: TabDef<StudentTabKey>[] = [
+  { key: 'profesores', label: 'Profesores', icon: 'music' },
+  { key: 'muro', label: 'Muro', icon: 'compass' },
+  { key: 'chat', label: 'Mensajes', icon: 'chat' },
+  { key: 'perfil', label: 'Mi Perfil', icon: 'user' },
 ];
 
-const TEACHER_TABS: TabItem<TeacherTabKey>[] = [
-  { key: 'perfil', label: 'Mi Perfil', icon: '🎻' },
-  { key: 'chat', label: 'Mensajes', icon: '💬' },
+const TEACHER_TABS: TabDef<TeacherTabKey>[] = [
+  { key: 'perfil', label: 'Mi Perfil', icon: 'user' },
+  { key: 'muro', label: 'Muro', icon: 'compass' },
+  { key: 'chat', label: 'Mensajes', icon: 'chat' },
 ];
 
 interface StudentBottomTabBarProps {
@@ -40,68 +44,44 @@ interface TeacherBottomTabBarProps {
   onSelectTab: (tab: TeacherTabKey) => void;
 }
 
-export type BottomTabBarProps =
-  | StudentBottomTabBarProps
-  | TeacherBottomTabBarProps;
+export type BottomTabBarProps = StudentBottomTabBarProps | TeacherBottomTabBarProps;
 
 export default function BottomTabBar(props: BottomTabBarProps) {
-  if (props.variant === 'student') {
-    return (
-      <View style={styles.outerSafeWrapper}>
-        <View style={styles.barContainer}>
-          {STUDENT_TABS.map((tab) => {
-            const isActive = props.activeTab === tab.key;
-            return (
-              <TouchableOpacity
-                key={tab.key}
-                style={styles.tabButton}
-                activeOpacity={0.78}
-                hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
-                onPress={() => props.onSelectTab(tab.key)}
-              >
-                <View
-                  style={[styles.iconPill, isActive && styles.iconPillActive]}
-                >
-                  <Text style={styles.iconText}>{tab.icon}</Text>
-                </View>
-                <Text
-                  style={[styles.tabLabel, isActive && styles.tabLabelActive]}
-                >
-                  {tab.label}
-                </Text>
-                {isActive && <View style={styles.activeDot} />}
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-      </View>
-    );
-  }
+  const tabs: TabDef<string>[] =
+    props.variant === 'student' ? STUDENT_TABS : TEACHER_TABS;
 
   return (
-    <View style={styles.outerSafeWrapper}>
-      <View style={styles.barContainer}>
-        {TEACHER_TABS.map((tab) => {
+    <View style={styles.outerWrapper} accessibilityRole="tablist">
+      <View style={styles.innerContainer}>
+        {tabs.map((tab) => {
           const isActive = props.activeTab === tab.key;
           return (
             <TouchableOpacity
               key={tab.key}
               style={styles.tabButton}
               activeOpacity={0.78}
-              hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
-              onPress={() => props.onSelectTab(tab.key)}
+              accessibilityRole="tab"
+              accessibilityLabel={tab.label}
+              accessibilityState={{ selected: isActive }}
+              onPress={() => {
+                if (props.variant === 'student') {
+                  props.onSelectTab(tab.key as StudentTabKey);
+                } else {
+                  props.onSelectTab(tab.key as TeacherTabKey);
+                }
+              }}
             >
-              <View
-                style={[styles.iconPill, isActive && styles.iconPillActive]}
-              >
-                <Text style={styles.iconText}>{tab.icon}</Text>
+              <View style={[styles.iconPill, isActive && styles.iconPillActive]}>
+                <AppIcon
+                  name={tab.icon}
+                  size={19}
+                  color={isActive ? THEME.primary : THEME.textMuted}
+                  filled={isActive}
+                />
               </View>
-              <Text
-                style={[styles.tabLabel, isActive && styles.tabLabelActive]}
-              >
+              <Text style={[styles.tabLabel, isActive && styles.tabLabelActive]}>
                 {tab.label}
               </Text>
-              {isActive && <View style={styles.activeDot} />}
             </TouchableOpacity>
           );
         })}
@@ -111,15 +91,17 @@ export default function BottomTabBar(props: BottomTabBarProps) {
 }
 
 const styles = StyleSheet.create({
-  outerSafeWrapper: {
+  outerWrapper: {
     backgroundColor: THEME.surface,
-    borderTopWidth: 1.5,
+    borderTopWidth: 1,
     borderTopColor: THEME.borderUi,
-    paddingBottom:
-      Platform.OS === 'android' ? 28 : Platform.OS === 'ios' ? 22 : 10,
+    paddingBottom: Platform.OS === 'android' ? 14 : 8,
     paddingTop: 6,
   },
-  barContainer: {
+  innerContainer: {
+    width: '100%',
+    maxWidth: LAYOUT.maxWidth,
+    alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-around',
@@ -127,38 +109,30 @@ const styles = StyleSheet.create({
   },
   tabButton: {
     flex: 1,
+    minHeight: LAYOUT.minTapTarget,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 6,
+    paddingVertical: 4,
   },
   iconPill: {
-    paddingHorizontal: 16,
-    paddingVertical: 4,
-    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 5,
+    borderRadius: RADII.pill,
     marginBottom: 3,
+    borderWidth: 1,
+    borderColor: 'transparent',
   },
   iconPillActive: {
     backgroundColor: THEME.surfaceSub,
-    borderWidth: 1,
     borderColor: THEME.primary,
   },
-  iconText: {
-    fontSize: 16,
-  },
   tabLabel: {
-    fontSize: 12,
-    fontWeight: '800',
+    fontSize: 11.5,
+    fontWeight: '600',
     color: THEME.textMuted,
   },
   tabLabelActive: {
-    fontWeight: '900',
+    fontWeight: '700',
     color: THEME.primary,
-  },
-  activeDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: THEME.primary,
-    marginTop: 3,
   },
 });
