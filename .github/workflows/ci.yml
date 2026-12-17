@@ -29,14 +29,15 @@ jobs:
       - name: SAST (detección de secretos y service_role JWT)
         run: npm run audit:sast
 
+      - name: Build Expo Web
+        env:
+          EXPO_PUBLIC_SUPABASE_URL: https://ci-placeholder.supabase.co
+          EXPO_PUBLIC_SUPABASE_ANON_KEY: ci-anon-key-placeholder
+          EXPO_NO_TELEMETRY: '1'
+        run: npm run build:web
+
       - name: Suite de pruebas y cobertura
         run: npm run test:coverage
 
       - name: Auditoría de dependencias (solo severidad alta/crítica)
         run: npm audit --audit-level=high
-
-      - name: Build Expo Web
-        env:
-          EXPO_PUBLIC_SUPABASE_URL: https://ci-placeholder.supabase.co
-          EXPO_PUBLIC_SUPABASE_ANON_KEY: ci-anon-key-placeholder
-        run: npm run build:web
