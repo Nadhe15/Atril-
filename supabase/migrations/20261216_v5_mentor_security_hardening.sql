@@ -341,6 +341,7 @@ CREATE POLICY "mensajes_select_participantes"
     )
   );
 
+DROP POLICY IF EXISTS "mensajes_insert_participantes" ON public.mensajes;
 DROP POLICY IF EXISTS "mensajes_insert_remitente" ON public.mensajes;
 CREATE POLICY "mensajes_insert_remitente"
   ON public.mensajes
@@ -429,6 +430,7 @@ CREATE POLICY "resenas_insert_estudiante_verificado"
 ALTER TABLE public.perfiles_profesores
   ADD COLUMN IF NOT EXISTS areas_declaradas TEXT[] NOT NULL DEFAULT '{}'::TEXT[];
 
+DROP POLICY IF EXISTS "perfiles_profesores_select_public_or_own_or_admin" ON public.perfiles_profesores;
 DROP POLICY IF EXISTS "profesores_select_public" ON public.perfiles_profesores;
 CREATE POLICY "profesores_select_public"
   ON public.perfiles_profesores
@@ -471,6 +473,13 @@ BEGIN
 END;
 $$;
 
+DROP TRIGGER IF EXISTS trg_proteger_campos_sensibles_profesor ON public.perfiles_profesores;
+DROP TRIGGER IF EXISTS trg_proteger_verificado_profesor ON public.perfiles_profesores;
+CREATE TRIGGER trg_proteger_verificado_profesor
+  BEFORE INSERT OR UPDATE ON public.perfiles_profesores
+  FOR EACH ROW
+  EXECUTE FUNCTION public.fn_proteger_verificado_profesor();
+
 -- ----------------------------------------------------------------------------
 -- 6. A7: Eliminar RPCs legacy inseguras de pagos (escrow) si existen
 -- ----------------------------------------------------------------------------
@@ -502,9 +511,9 @@ GRANT SELECT ON TABLE public.perfiles_profesores TO anon, authenticated;
 GRANT INSERT, UPDATE ON TABLE public.perfiles_profesores TO authenticated;
 GRANT ALL ON TABLE public.perfiles_profesores TO service_role;
 
-REVOKE ALL ON VIEW public.docentes_publicos_v5 FROM PUBLIC, anon, authenticated;
-GRANT SELECT ON VIEW public.docentes_publicos_v5 TO anon, authenticated;
-GRANT ALL ON VIEW public.docentes_publicos_v5 TO service_role;
+REVOKE ALL ON TABLE public.docentes_publicos_v5 FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON TABLE public.docentes_publicos_v5 TO anon, authenticated;
+GRANT ALL ON TABLE public.docentes_publicos_v5 TO service_role;
 
 REVOKE ALL ON TABLE public.conversaciones FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE ON TABLE public.conversaciones TO authenticated;

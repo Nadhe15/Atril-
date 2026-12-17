@@ -6,6 +6,7 @@
 
 | Versión | Archivo UP (Aplicar) | Archivo DOWN (Revertir) | Propósito |
 |---|---|---|---|
+| `20261117` | `20261117_00_base_usuarios.sql` | `20261117_00_base_usuarios.down.sql` | Crea la tabla base `public.usuarios` para entornos nuevos desde cero (P3). |
 | `20261118` | `20261118_v5_mvp_verification_chat.sql` | `20261118_v5_mvp_verification_chat.down.sql` | Extiende `public.usuarios` (estado de verificación, LOPNNA representante), crea `conversaciones`, `mensajes`, trigger de timestamp y políticas RLS. |
 | `20261122` | `20261122_v5_stride_rls_hardening.sql` | `20261122_v5_stride_rls_hardening.down.sql` | Mitigación STRIDE (Information Disclosure): elimina cláusulas `OR TRUE` y restringe lectura en `public.usuarios`. |
 | `20261123` | `20261123_v5_fix_rls_and_profesores.sql` | `20261123_v5_fix_rls_and_profesores.down.sql` | Corrige recursión RLS (`42P17`) con `es_admin_atril()`, crea `public.perfiles_profesores`, sincroniza `auth.users` → `public.usuarios` y activa Realtime en `mensajes`. |
@@ -15,6 +16,7 @@
 | `20261207` | `20261207_v5_seguidores_profesores.sql` | `20261207_v5_seguidores_profesores.down.sql` | Crea `public.seguidores_profesores` (`UNIQUE(alumno_id, profesor_id)`), índices y RLS estricta para la sección Explorar / Siguiendo del Muro de Artistas. |
 | `20261208` | `20261208_v5_virginia_auth_doc_and_wall.sql` | `20261208_v5_virginia_auth_doc_and_wall.down.sql` | Agrega `muro_publico` en `public.perfiles_profesores`, actualiza `public.docentes_publicos_v5`, crea índice en `upper(cedula_identidad)` y función `resolver_correo_por_documento(TEXT)` para login por documento. |
 | `20261209` | `20261209_v5_us08_cursos_horarios.sql` | `20261209_v5_us08_cursos_horarios.down.sql` | US-08: crea `public.cursos` y `public.horarios_disponibles` con FK a `public.usuarios(id)`, helper `es_docente_activo_atril()`, trigger `curso_guard()` (SEG-03 con `nombre_publico`), índices ROB-03, RLS y permisos completos. |
+| `20261216` | `20261216_v5_mentor_security_hardening.sql` | `20261216_v5_mentor_security_hardening.down.sql` | Cierre de auditoría externa: elimina `resolver_correo_por_documento`, crea índice único en cédula normalizada, endurece RLS/triggers (A1–A7, S1: `denuncias_chat`, `bloqueos_chat`, `auditoria_moderacion`), `REVOKE/GRANT` explícitos y protege `muro_publico`. |
 
 ## Ejecución Reproducible y Rollback
 
@@ -28,7 +30,8 @@ psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261206_v5_mu
 psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261207_v5_seguidores_profesores.sql
 psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261208_v5_virginia_auth_doc_and_wall.sql
 psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261209_v5_us08_cursos_horarios.sql
+psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261216_v5_mentor_security_hardening.sql
 
 # Revertir última migración (Rollback controlado)
-psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261209_v5_us08_cursos_horarios.down.sql
+psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261216_v5_mentor_security_hardening.down.sql
 ```
